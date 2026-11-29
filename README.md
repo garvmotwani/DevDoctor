@@ -83,6 +83,7 @@ uploaded. Secrets are never printed.
 | 6     | Subcommands, JSON output, exit codes     | done (tests included) |
 | 7     | Port and process diagnostics             | done (tests included) |
 | —     | Project intelligence (package.json facts)| done (tests included) |
+| —     | Actionable project health (scripts, Node.js versions) | done (tests included) |
 
 ## Commands
 
@@ -119,11 +120,57 @@ the exact URL to open.
 ## Project intelligence
 
 For Node.js projects, DevDoctor safely reads the small diagnostic subset of
-`package.json`: the declared Node.js engine, declared package manager, and
+`package.json`: the declared Node.js engine, declared package manager,
 well-known framework dependencies (Next.js, Vite, React, Vue, Angular and
-Svelte). It also reports malformed `package.json` files and conflicting
-lockfiles. Dependency version strings and unrelated manifest content are not
+Svelte), and **script names only**. A script body can contain tokens or
+machine-specific paths, so commands are never stored, printed or sent
+anywhere. Dependency version strings and unrelated manifest content are not
 included in the report.
+
+Recognized scripts (`dev`, `start`, `build`, `test`) are summarized as a
+project fact, for example `scripts — dev, build, test`.
+
+## Project health checks
+
+These checks run on the evidence above, deterministically and offline:
+
+| ID           | Level   | What it reports                                                    |
+| ------------ | ------- | ------------------------------------------------------------------ |
+| `SCRIPT-001` | warning | `package.json` declares none of `dev`, `start`, `build` or `test`   |
+| `SCRIPT-002` | info    | a `build` script but no `test` script                              |
+| `NODE-001`   | warning | the installed Node.js does not satisfy `engines.node`              |
+| `NODE-002`   | info    | `engines.node` uses a range shape DevDoctor does not evaluate       |
+
+`SCRIPT-001` is a warning because there is no obvious way to run the project,
+not because the project is broken: libraries legitimately ship without these
+scripts. `SCRIPT-002` is information only, since tests may live in CI or a
+separate workspace. Neither rule invents a script for you.
+
+### Supported `engines.node` ranges
+
+DevDoctor evaluates only the shapes needed to state a practical Node.js
+requirement:
+
+| Written    | Meaning                                              |
+| ---------- | ---------------------------------------------------- |
+| `20`       | any Node.js 20.x                                     |
+| `20.11`    | any Node.js 20.11.x                                  |
+| `20.11.0`  | exactly 20.11.0                                      |
+| `>=20`     | Node.js 20 or newer                                  |
+| `>=20 <23` | Node.js 20 up to, but not including, 23              |
+| `^20.0.0`  | Node.js 20.x (at least 20.0.0, below 21.0.0)         |
+| `~20.11.0` | Node.js 20.11.x (at least 20.11.0, below 20.12.0)    |
+
+Space-separated conditions combine with AND, as in npm. Everything else — `||`
+ranges, wildcards like `20.x`, tags like `latest`, hyphen ranges and partial
+comparators — is reported as `NODE-002` informational instead of being
+guessed at: a false "your Node.js is too old" warning is worse than an honest
+"not evaluated".
+
+The installed version comes from the tool check (`node --version`), carried in
+the project report, so `NODE-001` never runs a command itself. It stays silent
+when Node is absent or its version cannot be read, and compares the numeric
+major.minor.patch only (a prerelease or build suffix is ignored).
 
 ## Build
 

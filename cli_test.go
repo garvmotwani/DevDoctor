@@ -150,7 +150,7 @@ func TestRunExitCodes(t *testing.T) {
 
 	clean := writeFixture(t, map[string]string{
 		".git/":            "",
-		"package.json":     `{"dependencies":{}}`,
+		"package.json":     `{"scripts":{"dev":"node index.js"},"dependencies":{}}`,
 		"node_modules/":    "",
 		".env":             "PORT=3000\n",
 		".env.example":     "PORT=\n",

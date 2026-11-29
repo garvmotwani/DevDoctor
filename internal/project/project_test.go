@@ -2,6 +2,7 @@ package project
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -280,4 +281,80 @@ func TestScanEmptyRootIsFSRoot(t *testing.T) {
 		t.Fatalf("scanFS with empty root returned error: %v", err)
 	}
 	wantLabels(t, rep, []string{"Node.js project", "npm"}, nil)
+}
+
+func TestScanKeepsScriptNamesOnly(t *testing.T) {
+	// A script body can hold tokens and machine-specific paths, so the
+	// scanner must keep the name and drop everything after it.
+	const secret = "sk-live-SCRIPT-SECRET-12345"
+	rep := scan(t, map[string]string{
+		"fakeDir/package.json": `{"scripts":{
+          "test":"jest",
+          "build":"vite build --token ` + secret + `",
+          "dev":"vite --host 0.0.0.0"
+        }}`,
+	})
+	if rep.Package == nil {
+		t.Fatal("expected a parsed package manifest")
+	}
+	if got, want := strings.Join(rep.Package.Scripts, ","), "build,dev,test"; got != want {
+		t.Fatalf("Scripts = %q, want %q (sorted names only)", got, want)
+	}
+	// Neither the manifest nor the facts a renderer sees may carry a body.
+	for _, surface := range []string{fmt.Sprintf("%v", rep), fmt.Sprintf("%v", rep.Facts)} {
+		if strings.Contains(surface, secret) || strings.Contains(surface, "vite build") {
+			t.Errorf("script command body leaked into the report: %s", surface)
+		}
+	}
+}
+
+func TestScanScriptFactSummarizesCommonScripts(t *testing.T) {
+	rep := scan(t, map[string]string{
+		"fakeDir/package.json": `{"scripts":{
+          "dev":"next dev",
+          "start":"next start",
+          "build":"next build",
+          "test":"jest",
+          "lint":"eslint ."
+        }}`,
+	})
+	// Only the conventional entry points are summarized; "lint" is not one.
+	wantLabels(t, rep, []string{"scripts | dev, start, build, test"}, []string{"scripts | dev, start, build, test, lint"})
+}
+
+func TestScanWithoutCommonScriptsHasNoScriptFact(t *testing.T) {
+	rep := scan(t, map[string]string{
+		"fakeDir/package.json": `{"scripts":{"lint":"eslint ."}}`,
+	})
+	wantLabels(t, rep, nil, []string{"scripts |"})
+}
+
+func TestScanToleratesNonStringScriptValues(t *testing.T) {
+	// Invalid values are the manifest's problem, not a scanner crash; the
+	// name is still readable evidence.
+	rep := scan(t, map[string]string{
+		"fakeDir/package.json": `{"scripts":{"build":{"nested":true}}}`,
+	})
+	if rep.Package == nil || rep.PackageErr {
+		t.Fatalf("Package/PackageErr = %v/%v, want a parsed manifest", rep.Package, rep.PackageErr)
+	}
+	if got := strings.Join(rep.Package.Scripts, ","); got != "build" {
+		t.Errorf("Scripts = %q, want \"build\"", got)
+	}
+}
+
+func TestScanScriptFactsAreDeterministic(t *testing.T) {
+	files := map[string]string{
+		"fakeDir/package.json": `{"engines":{"node":">=20"},"scripts":{
+          "test":"jest","build":"tsc","dev":"vite","start":"node ."
+        }}`,
+	}
+	first := scan(t, files)
+	second := scan(t, files)
+	if !reflect.DeepEqual(first.Package, second.Package) {
+		t.Errorf("manifest differs between scans:\n%+v\n%+v", first.Package, second.Package)
+	}
+	if !reflect.DeepEqual(first.Facts, second.Facts) {
+		t.Errorf("facts differ between scans:\n%+v\n%+v", first.Facts, second.Facts)
+	}
 }

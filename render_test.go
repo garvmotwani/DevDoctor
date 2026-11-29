@@ -317,3 +317,45 @@ func TestRenderHumanNoProblems(t *testing.T) {
 		t.Errorf("info-only run should say no problems:\n%s", buf.String())
 	}
 }
+
+// TestRenderJSONKeepsFactOrder pins the order of new project facts (such as
+// the script summary) in the machine-readable document, so --json output is
+// byte-identical between runs.
+func TestRenderJSONKeepsFactOrder(t *testing.T) {
+	res := result{Report: project.Report{Facts: []project.Fact{
+		{Label: "Node.js project"},
+		{Label: "scripts", Detail: "build, dev, test"},
+		{Label: "Node.js version", Detail: ">=20"},
+	}}}
+
+	var first, second bytes.Buffer
+	if err := renderJSON(&first, res); err != nil {
+		t.Fatalf("renderJSON error: %v", err)
+	}
+	if err := renderJSON(&second, res); err != nil {
+		t.Fatalf("renderJSON error: %v", err)
+	}
+	if first.String() != second.String() {
+		t.Fatalf("two renders differ:\n%s\n%s", first.String(), second.String())
+	}
+
+	out := first.String()
+	scriptAt := strings.Index(out, `"scripts"`)
+	versionAt := strings.Index(out, `"Node.js version"`)
+	if scriptAt < 0 || versionAt < 0 || scriptAt > versionAt {
+		t.Errorf("facts are out of order:\n%s", out)
+	}
+}
+
+// TestRenderHumanShowsScriptFacts covers the terminal half of the same
+// guarantee: new facts ride along with the existing fact list.
+func TestRenderHumanShowsScriptFacts(t *testing.T) {
+	res := result{Report: project.Report{Facts: []project.Fact{
+		{Label: "scripts", Detail: "build, dev, test"},
+	}}}
+	var buf bytes.Buffer
+	renderHuman(&buf, res)
+	if want := "✓ scripts — build, dev, test"; !strings.Contains(buf.String(), want) {
+		t.Errorf("human output missing %q:\n%s", want, buf.String())
+	}
+}

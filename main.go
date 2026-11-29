@@ -106,6 +106,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return exitCodeFor(res.Diagnostics)
 }
 
+// installedNodeVersion returns the Node.js version from tool evidence, or ""
+// when Node is absent or its version was not understood. The empty string is
+// meaningful: rules must not warn about a mismatch they cannot prove.
+func installedNodeVersion(results []tools.Result) string {
+	for _, r := range results {
+		if r.Tool.Command == "node" && r.Status == tools.StatusOK {
+			return r.Version
+		}
+	}
+	return ""
+}
+
 // collect gathers machine and project evidence and runs the rules.
 // Rules are pure functions over the collected evidence, so nothing
 // here touches the disk a second time.
@@ -118,6 +130,11 @@ func collect(root string) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
+	foundTools := checkTools()
+	// The installed Node.js version is tool evidence, so it joins the
+	// project report before rules run. Rules then compare it with
+	// package.json without executing anything themselves.
+	rep.NodeVersion = installedNodeVersion(foundTools)
 	ports := checkPorts()
 
 	found := diagnostics.Run(rep, diagnostics.DefaultRules())
@@ -125,7 +142,7 @@ func collect(root string) (result, error) {
 
 	return result{
 		System:      system.GetInfo(),
-		Tools:       checkTools(),
+		Tools:       foundTools,
 		Report:      rep,
 		Ports:       ports,
 		Diagnostics: found,

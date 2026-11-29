@@ -46,16 +46,54 @@ type Report struct {
 	EnvExample *env.File        // parsed .env.example; nil when the file does not exist
 	Package    *PackageManifest // parsed package.json; nil when absent or invalid
 	PackageErr bool             // package.json exists but is not valid JSON
+
+	// NodeVersion is the installed Node.js version observed by the tool
+	// check, e.g. "20.11.0"; "" when Node is absent or its version was
+	// not understood. It lives in the report so rules can compare it
+	// with package.json without running a command or re-parsing output.
+	NodeVersion string
 }
 
 // PackageManifest is the safe subset of package.json that DevDoctor needs for
-// diagnostics. It deliberately excludes package scripts, repository URLs,
-// author fields and arbitrary config, which are irrelevant to diagnosis and
-// would needlessly enlarge the report surface.
+// diagnostics. It deliberately excludes package scripts' command bodies,
+// repository URLs, author fields and arbitrary config, which are irrelevant to
+// diagnosis and would needlessly enlarge the report surface.
 type PackageManifest struct {
 	NodeEngine     string
 	PackageManager string
 	Frameworks     []string
+	Scripts        []string // script *names* only, sorted; commands are never kept
+}
+
+// commonScripts is the fixed set of entry points people and tools expect:
+// "npm run dev", "npm start", "npm run build", "npm test".
+var commonScripts = []string{"dev", "start", "build", "test"}
+
+// HasScript reports whether package.json declares a script with that name.
+// A nil manifest declares nothing, so callers need no nil check.
+func (m *PackageManifest) HasScript(name string) bool {
+	if m == nil {
+		return false
+	}
+	for _, s := range m.Scripts {
+		if s == name {
+			return true
+		}
+	}
+	return false
+}
+
+// CommonScripts returns which conventional runnable scripts the project
+// declares, in a fixed order. Only names are consulted, which keeps the
+// result deterministic and means a command body is never read.
+func (m *PackageManifest) CommonScripts() []string {
+	var out []string
+	for _, name := range commonScripts {
+		if m.HasScript(name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // IsNodeProject reports whether the scan found Node.js indicators.
@@ -242,7 +280,7 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 	}
 	sort.Strings(labels)
 
-	facts := make([]Fact, 0, len(labels)+5)
+	facts := make([]Fact, 0, len(labels)+6)
 	for _, label := range labels {
 		facts = append(facts, Fact{Label: label})
 	}
@@ -260,6 +298,11 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 			}
 			if pkg.PackageManager != "" {
 				facts = append(facts, Fact{Label: "declared package manager", Detail: pkg.PackageManager})
+			}
+			// Summarize only the conventional entry points. Script
+			// commands stay out of the report entirely.
+			if common := pkg.CommonScripts(); len(common) > 0 {
+				facts = append(facts, Fact{Label: "scripts", Detail: strings.Join(common, ", ")})
 			}
 		}
 	}
@@ -284,17 +327,20 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 
 // parsePackageManifest reads a deliberately narrow, safe package.json view.
 // The dependency maps are used only to test well-known package names; version
-// strings are discarded immediately.
+// strings are discarded immediately. Script values are decoded just far enough
+// to prove the file is valid JSON, then dropped: a script body can contain
+// tokens, credentials or machine-specific paths.
 func parsePackageManifest(fsys fs.FS, name string) (PackageManifest, error) {
 	data, err := fs.ReadFile(fsys, name)
 	if err != nil {
 		return PackageManifest{}, err
 	}
 	var raw struct {
-		Engines         map[string]string `json:"engines"`
-		PackageManager  string            `json:"packageManager"`
-		Dependencies    map[string]string `json:"dependencies"`
-		DevDependencies map[string]string `json:"devDependencies"`
+		Engines         map[string]string          `json:"engines"`
+		PackageManager  string                     `json:"packageManager"`
+		Dependencies    map[string]string          `json:"dependencies"`
+		DevDependencies map[string]string          `json:"devDependencies"`
+		Scripts         map[string]json.RawMessage `json:"scripts"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return PackageManifest{}, err
@@ -304,7 +350,19 @@ func parsePackageManifest(fsys fs.FS, name string) (PackageManifest, error) {
 		NodeEngine:     raw.Engines["node"],
 		PackageManager: raw.PackageManager,
 		Frameworks:     frameworks(raw.Dependencies, raw.DevDependencies),
+		Scripts:        scriptNames(raw.Scripts),
 	}, nil
+}
+
+// scriptNames returns the declared script names in sorted order. Sorted so
+// facts, diagnostics and JSON output are identical on every run.
+func scriptNames(scripts map[string]json.RawMessage) []string {
+	names := make([]string, 0, len(scripts))
+	for name := range scripts {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // frameworks recognizes a small, explicit set of ecosystem markers. The

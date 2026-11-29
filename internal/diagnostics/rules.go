@@ -13,6 +13,10 @@ func DefaultRules() []Rule {
 	return []Rule{
 		invalidPackageManifest,
 		conflictingLockfiles,
+		unsupportedNodeRange,
+		nodeVersionMismatch,
+		missingRunnableScripts,
+		buildWithoutTest,
 		missingNodeModules,
 		missingPythonEnvironment,
 		missingGitRepository,
