@@ -76,6 +76,7 @@ to test.
 | 7     | Port and process diagnostics             | done (tests included) |
 | —     | Project intelligence (package.json facts)| done (tests included) |
 | —     | Actionable project health (scripts, Node.js versions) | done (tests included) |
+| —     | Dashboard usability (filters, health summary) | done (tests included) |
 
 ## Commands
 
@@ -108,6 +109,29 @@ endpoint. It binds only to a `127.0.0.1` loopback address, so it is accessible f
 local machine only and sends no project data over the network. If port 8080
 is occupied, DevDoctor tries the next available port through 8089 and prints
 the exact URL to open.
+
+Every scan is re-collected on each page load, so the dashboard always shows
+current evidence rather than a cached snapshot. The page keeps its CSS and
+JavaScript inline — no external assets, fonts or scripts are fetched.
+
+- **Health summary.** A plain-language sentence sits above the count cards:
+  "Project looks healthy" when there are no warnings or errors, otherwise
+  "2 warnings and 1 error need attention". Informational notes stay visible in
+  their own count and are never described as problems.
+- **Filters.** `All`, `Warnings`, `Information`, `Dependencies`, `Environment`,
+  `Node.js`, `Ports`, `Git`, `Python` and `Project configuration` narrow the
+  diagnosis list in the browser; `All` restores everything. Categories come
+  from diagnostic ID prefixes (`DEP-`, `ENV-`, `NODE-`/`SCRIPT-`, `PORT-`/
+  `PROC-`, `GIT-`, `PY-`, `PKG-`), so a rule's category is never hand-written
+  in the UI.
+- **Rescan.** The `Rescan` button reloads the page and therefore re-runs the
+  scan. It never runs a fix, edits project files, or stops a process; DevDoctor
+  labels it "Rescan" rather than suggesting continuous monitoring.
+- **Copy-only fixes.** Diagnostics that carry a suggested fix show a
+  `Copy fix` button beside the command. It copies the exact string the rule
+  produced, using the clipboard API with a fallback that selects the text.
+  DevDoctor never executes a suggested command, and no button appears when a
+  diagnostic has no fix.
 
 ## Project intelligence
 

@@ -6,7 +6,10 @@ import (
 	"html/template"
 	"net"
 	"net/http"
+	"strings"
 	"time"
+
+	"devdoctor/internal/diagnostics"
 )
 
 // serveDashboard hosts the DevDoctor dashboard on the first available
@@ -58,7 +61,7 @@ func dashboardHandler(root string) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := dashboardTemplate.Execute(w, dashboardView{Result: res, Summary: summarize(res.Diagnostics)}); err != nil {
+		if err := dashboardTemplate.Execute(w, newDashboardView(res)); err != nil {
 			// The response may already have started, so logging is less useful than
 			// returning the template error to the server caller in a future refactor.
 			return
@@ -83,29 +86,324 @@ func dashboardHandler(root string) http.Handler {
 	return mux
 }
 
+// dashboardView is everything the template needs. Building it in one place
+// keeps the served page and the test rendering identical, and keeps the
+// template free of logic beyond ranging over prepared slices.
 type dashboardView struct {
-	Result  result
-	Summary jsonSummary
+	Result      result
+	Summary     jsonSummary
+	Health      string // plain-language headline derived from the summary
+	InfoNote    string // informational count, deliberately worded as not a problem
+	Diagnostics []diagnosticView
+	Filters     []filterView
 }
 
+// diagnosticView is a diagnostic plus the category the dashboard filters on.
+// The diagnostic itself is embedded so the template keeps reading .ID, .Title
+// and the rest exactly as before.
+type diagnosticView struct {
+	diagnostics.Diagnostic
+	Category    string // human-readable, e.g. "Node.js"
+	CategoryKey string // stable filter value, e.g. "node"
+}
+
+// filterView is one filter control. Key matches a severity name
+// ("warning", "info") or a category key, and "all" restores everything.
+type filterView struct {
+	Key   string
+	Label string
+}
+
+// diagnosticCategory is a stable grouping derived from a diagnostic ID.
+type diagnosticCategory struct {
+	Key   string
+	Label string
+}
+
+var (
+	categoryDependencies = diagnosticCategory{Key: "dependencies", Label: "Dependencies"}
+	categoryEnvironment  = diagnosticCategory{Key: "environment", Label: "Environment"}
+	categoryNode         = diagnosticCategory{Key: "node", Label: "Node.js"}
+	categoryPorts        = diagnosticCategory{Key: "ports", Label: "Ports"}
+	categoryGit          = diagnosticCategory{Key: "git", Label: "Git"}
+	categoryPython       = diagnosticCategory{Key: "python", Label: "Python"}
+	categoryProject      = diagnosticCategory{Key: "project", Label: "Project configuration"}
+	categoryOther        = diagnosticCategory{Key: "other", Label: "Other"}
+)
+
+// categoryForID maps an ID prefix to its category. Rules never label
+// themselves, so this mapping is the single place that decides where a
+// diagnostic appears; an unknown prefix falls back to "Other" instead of
+// being hidden or guessed at.
+func categoryForID(id string) diagnosticCategory {
+	prefix := id
+	if i := strings.IndexByte(prefix, '-'); i >= 0 {
+		prefix = prefix[:i]
+	}
+	switch prefix {
+	case "DEP":
+		return categoryDependencies
+	case "ENV":
+		return categoryEnvironment
+	case "NODE", "SCRIPT":
+		return categoryNode
+	case "PORT", "PROC":
+		return categoryPorts
+	case "GIT":
+		return categoryGit
+	case "PY":
+		return categoryPython
+	case "PKG":
+		return categoryProject
+	default:
+		return categoryOther
+	}
+}
+
+// dashboardFilters lists the filter controls in display order. Severity
+// filters come first because "is anything wrong?" is the usual question;
+// categories follow in the order they were introduced.
+func dashboardFilters() []filterView {
+	return []filterView{
+		{Key: "all", Label: "All"},
+		{Key: "warnings", Label: "Warnings"},
+		{Key: "information", Label: "Information"},
+		{Key: "dependencies", Label: "Dependencies"},
+		{Key: "environment", Label: "Environment"},
+		{Key: "node", Label: "Node.js"},
+		{Key: "ports", Label: "Ports"},
+		{Key: "git", Label: "Git"},
+		{Key: "python", Label: "Python"},
+		{Key: "project", Label: "Project configuration"},
+	}
+}
+
+// healthSummary turns the existing severity counts into one sentence. It uses
+// only the counts derived from rule severities, so the wording can never
+// disagree with the exit code or the JSON summary.
+func healthSummary(s jsonSummary) string {
+	problems := s.Warnings + s.Errors
+	if problems == 0 {
+		return "Project looks healthy"
+	}
+	var parts []string
+	if s.Warnings > 0 {
+		parts = append(parts, countNoun(s.Warnings, "warning"))
+	}
+	if s.Errors > 0 {
+		parts = append(parts, countNoun(s.Errors, "error"))
+	}
+	verb := "need"
+	if problems == 1 {
+		verb = "needs"
+	}
+	return strings.Join(parts, " and ") + " " + verb + " attention"
+}
+
+// countNoun renders "1 warning" or "2 warnings".
+func countNoun(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// infoNote keeps informational results visible while saying plainly that they
+// are not problems.
+func infoNote(n int) string {
+	switch n {
+	case 0:
+		return "No informational notes"
+	case 1:
+		return "1 informational note, not treated as a problem"
+	default:
+		return fmt.Sprintf("%d informational notes, not treated as problems", n)
+	}
+}
+
+// newDashboardView prepares the template data from one scan result.
+func newDashboardView(res result) dashboardView {
+	summary := summarize(res.Diagnostics)
+	diags := make([]diagnosticView, 0, len(res.Diagnostics))
+	for _, d := range res.Diagnostics {
+		c := categoryForID(d.ID)
+		diags = append(diags, diagnosticView{
+			Diagnostic:  d,
+			Category:    c.Label,
+			CategoryKey: c.Key,
+		})
+	}
+	return dashboardView{
+		Result:      res,
+		Summary:     summary,
+		Health:      healthSummary(summary),
+		InfoNote:    infoNote(summary.Info),
+		Diagnostics: diags,
+		Filters:     dashboardFilters(),
+	}
+}
+
+// dashboardTemplate is self-contained on purpose: inline CSS, inline
+// JavaScript and no external assets, so the dashboard works offline and
+// nothing from a project can be loaded as code.
+//
+// Safety rules the template and its script follow:
+//   - project-derived text only ever appears through html/template actions,
+//     which escape it for text and attribute contexts;
+//   - the script reads text from data attributes and writes with textContent,
+//     never innerHTML;
+//   - the only command DevDoctor displays is the SuggestedFix string a rule
+//     already produced, and the dashboard can copy it but never run it.
 var dashboardTemplate = template.Must(template.New("dashboard").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DevDoctor</title><style>
-:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#10131a;color:#edf2f7}body{max-width:1100px;margin:0 auto;padding:32px 20px}.hero{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}h1{margin:0;font-size:2rem}h2{font-size:1.1rem;margin:0 0 14px}.sub{color:#a7b0c0;margin:8px 0}.actions a{color:#8cc8ff;text-decoration:none}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:25px 0}.card,.panel{background:#191e29;border:1px solid #303846;border-radius:12px;padding:18px}.number{font-size:2rem;font-weight:700}.warn{color:#f9c74f}.error{color:#ff7b7b}.info{color:#8cc8ff}.panel{margin:16px 0}ul{padding-left:20px;margin:0}li{margin:8px 0}.diag{border-left:4px solid #8cc8ff;padding:12px 15px;margin:12px 0;background:#141924}.diag.warning{border-color:#f9c74f}.diag.error{border-color:#ff7b7b}.meta{color:#a7b0c0;font-size:.9rem}.fix{font-family:ui-monospace,monospace;background:#0e1219;border-radius:5px;padding:7px 9px;display:inline-block}@media(max-width:650px){.hero{display:block}.grid{grid-template-columns:1fr}}
-</style></head><body><main><div class="hero"><div><h1>DevDoctor <span class="meta">v` + Version + `</span></h1><p class="sub">Local-first developer diagnostics</p><p class="meta">Scanning {{.Result.Report.Root}}</p></div><div class="actions"><a href="/">Refresh</a> · <a href="/api/report">JSON API</a></div></div>
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#10131a;color:#edf2f7}
+body{max-width:1100px;margin:0 auto;padding:32px 20px;line-height:1.5}
+.hero{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}
+h1{margin:0;font-size:2rem}h2{font-size:1.1rem;margin:0 0 14px}.sub{color:#a7b0c0;margin:8px 0}
+.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.actions a{color:#8cc8ff;text-decoration:underline}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:20px 0}
+.card,.panel{background:#191e29;border:1px solid #303846;border-radius:12px;padding:18px}
+.number{font-size:2rem;font-weight:700}.warn{color:#f9c74f}.error{color:#ff7b7b}.info{color:#8cc8ff}
+.healthline{margin:0;font-size:1.25rem;font-weight:700}.panel{margin:16px 0}
+ul{padding-left:20px;margin:0}li{margin:8px 0}
+.diag{border-left:4px solid #8cc8ff;padding:12px 15px;margin:12px 0;background:#141924}
+.diag.warning{border-color:#f9c74f}.diag.error{border-color:#ff7b7b}
+.meta{color:#a7b0c0;font-size:.9rem}
+.fixrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px}
+.fix{font-family:ui-monospace,monospace;background:#0e1219;border:1px solid #303846;border-radius:5px;padding:7px 9px;display:inline-block;word-break:break-word}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+button{font:inherit;color:#edf2f7;background:#232b39;border:1px solid #3d4757;border-radius:999px;padding:7px 14px;cursor:pointer}
+button:hover{background:#2c3646}
+button[aria-pressed="true"]{background:#265a8f;border-color:#4c8fd0}
+button.copy{border-radius:7px;padding:6px 12px;font-size:.9rem}
+button:focus-visible,a:focus-visible{outline:2px solid #8cc8ff;outline-offset:2px}
+@media(max-width:650px){.hero{display:block}.grid{grid-template-columns:1fr}.actions{margin-top:12px}}
+</style></head><body><main>
+<div class="hero"><div><h1>DevDoctor <span class="meta">v` + Version + `</span></h1><p class="sub">Local-first developer diagnostics</p><p class="meta">Scanning {{.Result.Report.Root}}</p></div>
+<div class="actions"><button type="button" id="rescan" title="Reload the report. Nothing on disk or on the machine is changed.">Rescan</button><a href="/api/report">JSON API</a></div></div>
+<section class="panel"><h2>Health</h2><p class="healthline {{if .Summary.Errors}}error{{else if .Summary.Warnings}}warn{{end}}">{{.Health}}</p><p class="meta">{{.InfoNote}}</p></section>
 <section class="grid"><div class="card"><div class="number info">{{.Summary.Info}}</div><div class="meta">Information</div></div><div class="card"><div class="number warn">{{.Summary.Warnings}}</div><div class="meta">Warnings</div></div><div class="card"><div class="number error">{{.Summary.Errors}}</div><div class="meta">Errors</div></div></section>
 <section class="panel"><h2>System</h2><span class="meta">{{.Result.System.OS}} · {{.Result.System.Architecture}}</span></section>
 <section class="panel"><h2>Developer tools</h2><ul>{{range .Result.Tools}}<li><strong>{{.Tool.Name}}</strong> — {{.Status}}{{if .Version}} <span class="meta">{{.Version}}</span>{{end}}</li>{{end}}</ul></section>
 <section class="panel"><h2>Project facts</h2><ul>{{range .Result.Report.Facts}}<li><strong>{{.Label}}</strong>{{if .Detail}} <span class="meta">— {{.Detail}}</span>{{end}}</li>{{else}}<li class="meta">No facts detected.</li>{{end}}</ul></section>
-<section class="panel"><h2>Diagnosis</h2>{{range .Result.Diagnostics}}<article class="diag {{.Severity}}"><strong>{{.ID}} · {{.Title}}</strong><p>{{.Description}}</p><p class="meta">Evidence: {{.Evidence}}</p>{{if .SuggestedFix}}<span class="fix">{{.SuggestedFix}}</span>{{end}}</article>{{else}}<p class="meta">No diagnostics. Your project looks healthy.</p>{{end}}</section>
-</main></body></html>`))
+<section class="panel"><h2>Diagnosis</h2>
+<div class="filters" role="group" aria-label="Filter diagnostics">{{range .Filters}}<button type="button" class="chip" data-filter="{{.Key}}" aria-pressed="false">{{.Label}}</button>{{end}}</div>
+<p class="meta" id="filter-count" aria-live="polite"></p>
+{{range .Diagnostics}}<article class="diag {{.Severity}}" data-category="{{.CategoryKey}}" data-severity="{{.Severity}}"><strong>{{.ID}} · {{.Title}}</strong> <span class="meta">{{.Category}}</span><p>{{.Description}}</p><p class="meta">Evidence: {{.Evidence}}</p>{{if .SuggestedFix}}<div class="fixrow"><code class="fix">{{.SuggestedFix}}</code><button type="button" class="copy" data-copy="{{.SuggestedFix}}" aria-label="Copy suggested fix for {{.ID}}">Copy fix</button></div>{{end}}</article>{{else}}<p class="meta" id="empty-all">No diagnostics. Your project looks healthy.</p>{{end}}
+<p class="meta" id="filter-empty" hidden>No diagnostics match this filter.</p>
+<p class="meta" id="copy-status" role="status" aria-live="polite"></p>
+</section>
+</main>
+<script>
+(function () {
+  var chips = document.querySelectorAll('button.chip');
+  var items = document.querySelectorAll('article.diag[data-category]');
+  var count = document.getElementById('filter-count');
+  var noMatch = document.getElementById('filter-empty');
+  var emptyAll = document.getElementById('empty-all');
+  var copyStatus = document.getElementById('copy-status');
+
+  function matches(el, filter) {
+    if (filter === 'all') { return true; }
+    if (filter === 'warnings') { return el.getAttribute('data-severity') === 'warning'; }
+    if (filter === 'information') { return el.getAttribute('data-severity') === 'info'; }
+    return el.getAttribute('data-category') === filter;
+  }
+
+  function apply(filter) {
+    var shown = 0;
+    for (var i = 0; i < items.length; i++) {
+      var ok = matches(items[i], filter);
+      items[i].hidden = !ok;
+      if (ok) { shown++; }
+    }
+    for (var j = 0; j < chips.length; j++) {
+      var on = chips[j].getAttribute('data-filter') === filter;
+      chips[j].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (count) {
+      count.textContent = items.length === 0
+        ? 'No diagnostics to filter.'
+        : 'Showing ' + shown + ' of ' + items.length + ' diagnostics.';
+    }
+    if (noMatch) { noMatch.hidden = !(items.length > 0 && shown === 0); }
+    if (emptyAll) { emptyAll.hidden = items.length > 0; }
+  }
+
+  for (var c = 0; c < chips.length; c++) {
+    chips[c].addEventListener('click', function () {
+      apply(this.getAttribute('data-filter'));
+    });
+  }
+  apply('all');
+
+  var rescan = document.getElementById('rescan');
+  if (rescan) {
+    rescan.addEventListener('click', function () { window.location.reload(); });
+  }
+
+  function selectFix(button) {
+    var row = button.parentNode;
+    var target = row ? row.querySelector('.fix') : null;
+    if (!target || !window.getSelection) { return false; }
+    var range = document.createRange();
+    range.selectNodeContents(target);
+    var selection = window.getSelection();
+    if (!selection) { return false; }
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return true;
+  }
+
+  function flash(button, text) {
+    if (!button.getAttribute('data-label')) {
+      button.setAttribute('data-label', button.textContent);
+    }
+    button.textContent = text;
+    window.setTimeout(function () {
+      button.textContent = button.getAttribute('data-label');
+    }, 2000);
+  }
+
+  function announce(text) {
+    if (copyStatus) { copyStatus.textContent = text; }
+  }
+
+  var copies = document.querySelectorAll('button.copy');
+  for (var k = 0; k < copies.length; k++) {
+    copies[k].addEventListener('click', function () {
+      var button = this;
+      var text = button.getAttribute('data-copy');
+      if (!text) { return; }
+      function fallback() {
+        if (selectFix(button)) {
+          flash(button, 'Selected');
+          announce('Clipboard unavailable. The fix text is selected; press Ctrl+C or Cmd+C.');
+        } else {
+          flash(button, 'Copy failed');
+          announce('Could not copy the suggested fix. Select the text and copy it manually.');
+        }
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          flash(button, 'Copied');
+          announce('Copied suggested fix. DevDoctor never runs it for you.');
+        }, fallback);
+      } else {
+        fallback();
+      }
+    });
+  }
+}());
+</script>
+</body></html>`))
 
 // renderDashboard is used by tests to verify that templates remain safe to
 // render even when facts or diagnostics contain HTML-looking project text.
 func renderDashboard(res result) (string, error) {
 	var out bytes.Buffer
-	err := dashboardTemplate.Execute(&out, dashboardView{Result: res, Summary: summarize(res.Diagnostics)})
-	if err != nil {
+	if err := dashboardTemplate.Execute(&out, newDashboardView(res)); err != nil {
 		return "", fmt.Errorf("render dashboard: %w", err)
 	}
 	return out.String(), nil
