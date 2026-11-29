@@ -62,14 +62,6 @@ Scanners collect facts; rules interpret those facts. Rendering is separate,
 which keeps the results consistent across every interface and makes rules easy
 to test.
 
-A local-first developer diagnostics CLI. DevDoctor scans your machine and a
-project directory, detects common problems (missing tools, missing
-dependencies, broken configuration), and explains likely causes with safe,
-suggested fixes.
-
-Local-first means the analysis runs entirely on your computer. Nothing is
-uploaded. Secrets are never printed.
-
 ## Status
 
 | Phase | Feature                                  | State    |
