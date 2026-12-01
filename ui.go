@@ -261,33 +261,43 @@ func newDashboardView(res result) dashboardView {
 var dashboardTemplate = template.Must(template.New("dashboard").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DevDoctor</title><style>
-:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#10131a;color:#edf2f7}
-body{max-width:1100px;margin:0 auto;padding:32px 20px;line-height:1.5}
-.hero{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}
-h1{margin:0;font-size:2rem}h2{font-size:1.1rem;margin:0 0 14px}.sub{color:#a7b0c0;margin:8px 0}
-.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.actions a{color:#8cc8ff;text-decoration:underline}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:20px 0}
-.card,.panel{background:#191e29;border:1px solid #303846;border-radius:12px;padding:18px}
-.number{font-size:2rem;font-weight:700}.warn{color:#f9c74f}.error{color:#ff7b7b}.info{color:#8cc8ff}
-.healthline{margin:0;font-size:1.25rem;font-weight:700}.panel{margin:16px 0}
-ul{padding-left:20px;margin:0}li{margin:8px 0}
-.diag{border-left:4px solid #8cc8ff;padding:12px 15px;margin:12px 0;background:#141924}
-.diag.warning{border-color:#f9c74f}.diag.error{border-color:#ff7b7b}
-.meta{color:#a7b0c0;font-size:.9rem}
+:root{color-scheme:light;font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;background:#f7f7f4;color:#0a0a0a}
+body{max-width:1100px;margin:0 auto;padding:24px 20px 40px;line-height:1.45}
+.hero{display:flex;justify-content:space-between;gap:24px;align-items:center;border:2px solid #0a0a0a;padding:10px 14px}
+h1{margin:0;font-size:.8rem;font-weight:700;letter-spacing:.2em;text-transform:uppercase}
+h1 .meta{letter-spacing:.12em;font-weight:600}
+h2{margin:0 0 12px;font-size:.68rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#55554f}
+.sub{color:#55554f;margin:4px 0 0;font-size:.8rem}
+.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.actions a{color:#0a0a0a;text-decoration:underline;font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}
+.card{border:2px solid #0a0a0a;background:#fff;padding:14px 16px}
+.card:first-child{background:#d8ff3e}
+.panel{border:2px solid #0a0a0a;background:transparent;padding:16px 18px;margin:14px 0}
+.number{font-size:2.75rem;font-weight:800;line-height:1;letter-spacing:-.02em}
+.card .meta{display:block;margin-top:6px;text-transform:uppercase;letter-spacing:.14em;font-size:.68rem;font-weight:700}
+.warn{color:#c8341c}.error{color:#a30f0f}.info{color:#0a0a0a}
+.healthline{margin:0;font-size:2.875rem;line-height:1.03;font-weight:800;letter-spacing:-.025em}
+ul{padding-left:20px;margin:0}li{margin:6px 0}
+.diag{border:2px solid #0a0a0a;border-left-width:6px;border-left-color:#55554f;padding:12px 14px;margin:10px 0;background:#fff}
+.diag strong{font-size:1.02rem}
+.diag.warning{border-left-color:#c8341c}.diag.error{border-left-color:#a30f0f}
+.diag p{margin:6px 0}
+.meta{color:#55554f;font-size:.85rem}
 .fixrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px}
-.fix{font-family:ui-monospace,monospace;background:#0e1219;border:1px solid #303846;border-radius:5px;padding:7px 9px;display:inline-block;word-break:break-word}
-.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
-button{font:inherit;color:#edf2f7;background:#232b39;border:1px solid #3d4757;border-radius:999px;padding:7px 14px;cursor:pointer}
-button:hover{background:#2c3646}
-button[aria-pressed="true"]{background:#265a8f;border-color:#4c8fd0}
-button.copy{border-radius:7px;padding:6px 12px;font-size:.9rem}
-button:focus-visible,a:focus-visible{outline:2px solid #8cc8ff;outline-offset:2px}
-@media(max-width:650px){.hero{display:block}.grid{grid-template-columns:1fr}.actions{margin-top:12px}}
+.fix{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#f7f7f4;border:2px solid #0a0a0a;padding:6px 9px;display:inline-block;word-break:break-word}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button{font:inherit;font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#0a0a0a;background:#fff;border:2px solid #0a0a0a;border-radius:0;padding:7px 12px;cursor:pointer}
+button:hover{background:#d8ff3e}
+button[aria-pressed="true"]{background:#0a0a0a;color:#f7f7f4;border-color:#0a0a0a}
+button.copy{padding:6px 10px;font-size:.68rem}
+button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2px}
+@media(max-width:650px){.hero{display:block}.grid{grid-template-columns:1fr}.actions{margin-top:12px}.healthline{font-size:2.2rem}}
 </style></head><body><main>
 <div class="hero"><div><h1>DevDoctor <span class="meta">v` + Version + `</span></h1><p class="sub">Local-first developer diagnostics</p><p class="meta">Scanning {{.Result.Report.Root}}</p></div>
 <div class="actions"><button type="button" id="rescan" title="Reload the report. Nothing on disk or on the machine is changed.">Rescan</button><a href="/api/report">JSON API</a></div></div>
 <section class="panel"><h2>Health</h2><p class="healthline {{if .Summary.Errors}}error{{else if .Summary.Warnings}}warn{{end}}">{{.Health}}</p><p class="meta">{{.InfoNote}}</p></section>
-<section class="grid"><div class="card"><div class="number info">{{.Summary.Info}}</div><div class="meta">Information</div></div><div class="card"><div class="number warn">{{.Summary.Warnings}}</div><div class="meta">Warnings</div></div><div class="card"><div class="number error">{{.Summary.Errors}}</div><div class="meta">Errors</div></div></section>
+<section class="grid"><div class="card"><div class="number info">{{.Summary.Info}}</div><div class="meta">Information</div></div><div class="card"><div class="number {{if .Summary.Warnings}}warn{{end}}">{{.Summary.Warnings}}</div><div class="meta">Warnings</div></div><div class="card"><div class="number {{if .Summary.Errors}}error{{end}}">{{.Summary.Errors}}</div><div class="meta">Errors</div></div></section>
 <section class="panel"><h2>System</h2><span class="meta">{{.Result.System.OS}} · {{.Result.System.Architecture}}</span></section>
 <section class="panel"><h2>Developer tools</h2><ul>{{range .Result.Tools}}<li><strong>{{.Tool.Name}}</strong> — {{.Status}}{{if .Version}} <span class="meta">{{.Version}}</span>{{end}}</li>{{end}}</ul></section>
 <section class="panel"><h2>Project facts</h2><ul>{{range .Result.Report.Facts}}<li><strong>{{.Label}}</strong>{{if .Detail}} <span class="meta">— {{.Detail}}</span>{{end}}</li>{{else}}<li class="meta">No facts detected.</li>{{end}}</ul></section>
