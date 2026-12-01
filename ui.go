@@ -127,6 +127,7 @@ var (
 	categoryPorts        = diagnosticCategory{Key: "ports", Label: "Ports"}
 	categoryGit          = diagnosticCategory{Key: "git", Label: "Git"}
 	categoryPython       = diagnosticCategory{Key: "python", Label: "Python"}
+	categoryGo           = diagnosticCategory{Key: "go", Label: "Go"}
 	categoryProject      = diagnosticCategory{Key: "project", Label: "Project configuration"}
 	categoryOther        = diagnosticCategory{Key: "other", Label: "Other"}
 )
@@ -141,7 +142,7 @@ func categoryForID(id string) diagnosticCategory {
 		prefix = prefix[:i]
 	}
 	switch prefix {
-	case "DEP":
+	case "DEP", "DB":
 		return categoryDependencies
 	case "ENV":
 		return categoryEnvironment
@@ -153,6 +154,8 @@ func categoryForID(id string) diagnosticCategory {
 		return categoryGit
 	case "PY":
 		return categoryPython
+	case "GO":
+		return categoryGo
 	case "PKG":
 		return categoryProject
 	default:
@@ -174,6 +177,7 @@ func dashboardFilters() []filterView {
 		{Key: "ports", Label: "Ports"},
 		{Key: "git", Label: "Git"},
 		{Key: "python", Label: "Python"},
+		{Key: "go", Label: "Go"},
 		{Key: "project", Label: "Project configuration"},
 	}
 }

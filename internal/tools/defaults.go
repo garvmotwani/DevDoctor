@@ -30,6 +30,12 @@ func Defaults() []Tool {
 			VersionPattern: `Python (\d[\w.+-]*)`,
 		},
 		{
+			Name:           "Go",
+			Command:        "go",
+			VersionArgs:    []string{"version"},
+			VersionPattern: `go version go(\S+)`,
+		},
+		{
 			Name:           "pip",
 			Command:        "pip",
 			VersionArgs:    []string{"--version"},

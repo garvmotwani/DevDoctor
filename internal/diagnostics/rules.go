@@ -15,6 +15,8 @@ func DefaultRules() []Rule {
 		conflictingLockfiles,
 		unsupportedNodeRange,
 		nodeVersionMismatch,
+		goToolchainOlderThanModule,
+		goSourcesWithoutModule,
 		missingRunnableScripts,
 		buildWithoutTest,
 		missingNodeModules,

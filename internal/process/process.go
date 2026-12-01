@@ -31,7 +31,7 @@ import (
 // DevPorts are the common development ports DevDoctor looks at, in the
 // order a person usually thinks about them: web servers first, then
 // databases.
-var DevPorts = []int{3000, 5173, 8000, 8080, 5432, 6379}
+var DevPorts = []int{3000, 5173, 8000, 8080, 3306, 5432, 6379, 27017}
 
 // ErrUnsupported means this build runs on a platform whose inspection
 // has not been implemented. It is a normal answer, not a failure: a

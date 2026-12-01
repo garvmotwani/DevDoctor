@@ -52,6 +52,28 @@ type Report struct {
 	// not understood. It lives in the report so rules can compare it
 	// with package.json without running a command or re-parsing output.
 	NodeVersion string
+
+	// GoVersion is the installed Go version observed by the tool check,
+	// e.g. "1.27.0"; "" when Go is absent or its version was not read.
+	// It is carried here for the same reason as NodeVersion: rules
+	// compare it with go.mod without executing anything themselves.
+	GoVersion string
+
+	// GoModule is the safe subset of go.mod; nil when the file is absent.
+	GoModule *GoModule
+
+	// GoFiles counts top-level .go files, which is the evidence for the
+	// "Go sources without a module" rule. Only names are read, never
+	// file contents.
+	GoFiles int
+}
+
+// GoModule is the small part of go.mod worth keeping: the module path and the
+// language version directive. Dependency requirements, replace directives and
+// checksums are deliberately excluded — they are large and no rule reads them.
+type GoModule struct {
+	Module  string // module directive, e.g. "github.com/you/project"
+	Version string // go directive, e.g. "1.22"
 }
 
 // PackageManifest is the safe subset of package.json that DevDoctor needs for
@@ -62,6 +84,7 @@ type PackageManifest struct {
 	NodeEngine     string
 	PackageManager string
 	Frameworks     []string
+	Dependencies   []string // dependency *names* only, sorted; versions are never kept
 	Scripts        []string // script *names* only, sorted; commands are never kept
 }
 
@@ -143,6 +166,8 @@ type marker struct {
 // markers is the evidence table. One row per indicator; adding support
 // for a new project type means adding rows here, nothing else.
 var markers = []marker{
+	// Go
+	{relPath: "go.mod", label: "Go project"},
 	// Node.js
 	{relPath: "package.json", label: "Node.js project"},
 	{relPath: "node_modules", label: "node_modules"},
@@ -229,12 +254,27 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 		}
 	}
 
+	// Top-level Go files are counted here rather than detected as a marker:
+	// a directory of .go files with no go.mod is exactly the case the
+	// module rule needs to see, and it is not otherwise a "project".
+	entries, err := fs.ReadDir(fsys, rootPath)
+	if err != nil {
+		return Report{Root: root}, fmt.Errorf("read project root %q: %w", root, err)
+	}
+	goFiles := 0
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") {
+			goFiles++
+		}
+	}
+
 	// Nothing matched is itself a useful finding, not an error.
 	if len(found) == 0 {
 		return Report{
 			Root:    root,
 			Present: present,
 			Facts:   []Fact{{Label: "plain directory", Detail: "no recognizable project files"}},
+			GoFiles: goFiles,
 		}, nil
 	}
 
@@ -264,6 +304,19 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 			pkg = &parsed
 		}
 	}
+	// go.mod contributes two directives, read as text lines. A file that
+	// cannot be read is a scan failure, the same as .env: reporting a
+	// project as having no Go version when the file was unreadable would
+	// be a claim we cannot support.
+	var goModule *GoModule
+	if present["go.mod"] {
+		parsed, err := parseGoMod(fsys, path.Join(root, "go.mod"))
+		if err != nil {
+			return Report{Root: root}, fmt.Errorf("read go.mod: %w", err)
+		}
+		goModule = &parsed
+	}
+
 	if present[".env.example"] {
 		f, err := env.ParseFS(fsys, path.Join(root, ".env.example"))
 		if err != nil {
@@ -306,6 +359,14 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 			}
 		}
 	}
+	if found["Go project"] && goModule != nil {
+		if goModule.Module != "" {
+			facts = append(facts, Fact{Label: "Go module", Detail: goModule.Module})
+		}
+		if goModule.Version != "" {
+			facts = append(facts, Fact{Label: "Go version", Detail: goModule.Version})
+		}
+	}
 	if found["Python project"] {
 		if found[".venv"] || found["venv"] {
 			facts = append(facts, Fact{Label: "Python environment", Detail: "virtual environment directory present"})
@@ -321,6 +382,8 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 		EnvExample: envExample,
 		Package:    pkg,
 		PackageErr: packageErr,
+		GoModule:   goModule,
+		GoFiles:    goFiles,
 		Facts:      facts,
 	}, nil
 }
@@ -350,8 +413,61 @@ func parsePackageManifest(fsys fs.FS, name string) (PackageManifest, error) {
 		NodeEngine:     raw.Engines["node"],
 		PackageManager: raw.PackageManager,
 		Frameworks:     frameworks(raw.Dependencies, raw.DevDependencies),
+		Dependencies:   dependencyNames(raw.Dependencies, raw.DevDependencies),
 		Scripts:        scriptNames(raw.Scripts),
 	}, nil
+}
+
+// dependencyNames returns every declared dependency name in sorted order.
+// Names are configuration the tool needs in order to recognise a known client
+// library; the version strings beside them are discarded, exactly as they are
+// for framework detection.
+func dependencyNames(deps, devDeps map[string]string) []string {
+	seen := make(map[string]bool, len(deps)+len(devDeps))
+	for name := range deps {
+		seen[name] = true
+	}
+	for name := range devDeps {
+		seen[name] = true
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// parseGoMod reads the two directives DevDoctor uses and ignores the rest.
+// go.mod is line-oriented ("directive argument"), so a full parser would add
+// surface without adding evidence. Comments are stripped; require, replace
+// and toolchain lines are skipped rather than retained.
+func parseGoMod(fsys fs.FS, name string) (GoModule, error) {
+	data, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return GoModule{}, err
+	}
+	var m GoModule
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "//") {
+			continue
+		}
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = strings.TrimSpace(line[:i])
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		switch fields[0] {
+		case "module":
+			m.Module = fields[1]
+		case "go":
+			m.Version = fields[1]
+		}
+	}
+	return m, nil
 }
 
 // scriptNames returns the declared script names in sorted order. Sorted so

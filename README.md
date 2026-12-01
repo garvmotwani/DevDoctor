@@ -22,7 +22,7 @@ suggested next step. It never executes a fix automatically.
   binds only to `127.0.0.1`.
 - **Security-aware configuration checks.** `.env` values are discarded during
   parsing, so they cannot appear in terminal output, JSON, or the dashboard.
-- **Practical stack insight.** Detects Node.js, Python, Docker, Git, common
+- **Practical stack insight.** Detects Go, Node.js, Python, Docker, Git, common
   frameworks, package managers, and occupied development ports.
 - **Automation-ready.** Text, JSON, and documented exit codes support both
   human workflows and CI scripts.
@@ -77,6 +77,8 @@ to test.
 | —     | Project intelligence (package.json facts)| done (tests included) |
 | —     | Actionable project health (scripts, Node.js versions) | done (tests included) |
 | —     | Dashboard usability (filters, health summary) | done (tests included) |
+| —     | Go project support (`go.mod`, toolchain check) | done (tests included) |
+| —     | Declared database vs. listening port (`DB-001`) | done (tests included) |
 
 ## Commands
 
@@ -119,11 +121,11 @@ JavaScript inline — no external assets, fonts or scripts are fetched.
   "2 warnings and 1 error need attention". Informational notes stay visible in
   their own count and are never described as problems.
 - **Filters.** `All`, `Warnings`, `Information`, `Dependencies`, `Environment`,
-  `Node.js`, `Ports`, `Git`, `Python` and `Project configuration` narrow the
-  diagnosis list in the browser; `All` restores everything. Categories come
-  from diagnostic ID prefixes (`DEP-`, `ENV-`, `NODE-`/`SCRIPT-`, `PORT-`/
-  `PROC-`, `GIT-`, `PY-`, `PKG-`), so a rule's category is never hand-written
-  in the UI.
+  `Node.js`, `Ports`, `Git`, `Python`, `Go` and `Project configuration` narrow
+  the diagnosis list in the browser; `All` restores everything. Categories
+  come from diagnostic ID prefixes (`DEP-`/`DB-`, `ENV-`, `NODE-`/`SCRIPT-`,
+  `PORT-`/`PROC-`, `GIT-`, `PY-`, `GO-`, `PKG-`), so a rule's category is never
+  hand-written in the UI.
 - **Rescan.** The `Rescan` button reloads the page and therefore re-runs the
   scan. It never runs a fix, edits project files, or stops a process; DevDoctor
   labels it "Rescan" rather than suggesting continuous monitoring.
@@ -146,6 +148,12 @@ included in the report.
 Recognized scripts (`dev`, `start`, `build`, `test`) are summarized as a
 project fact, for example `scripts — dev, build, test`.
 
+For Go projects, only the `module` and `go` directives are read from `go.mod`,
+and they appear as `Go module — github.com/you/project` and `Go version — 1.22`.
+Requirements, `replace` directives and `go.sum` entries are never parsed or
+stored: no current rule needs them, and none of that evidence can leak into a
+report.
+
 ## Project health checks
 
 These checks run on the evidence above, deterministically and offline:
@@ -156,6 +164,9 @@ These checks run on the evidence above, deterministically and offline:
 | `SCRIPT-002` | info    | a `build` script but no `test` script                              |
 | `NODE-001`   | warning | the installed Node.js does not satisfy `engines.node`              |
 | `NODE-002`   | info    | `engines.node` uses a range shape DevDoctor does not evaluate       |
+| `GO-001`     | warning | the installed Go is older than the `go` directive in `go.mod`       |
+| `GO-002`     | info    | `.go` files at the top level but no `go.mod`                        |
+| `DB-001`     | info    | a database client is declared but its default port is idle          |
 
 `SCRIPT-001` is a warning because there is no obvious way to run the project,
 not because the project is broken: libraries legitimately ship without these
@@ -187,6 +198,26 @@ The installed version comes from the tool check (`node --version`), carried in
 the project report, so `NODE-001` never runs a command itself. It stays silent
 when Node is absent or its version cannot be read, and compares the numeric
 major.minor.patch only (a prerelease or build suffix is ignored).
+
+### Go module checks
+
+The `go` directive names a minimum language version, so `GO-001` warns only when
+the installed toolchain is older than the declared version — a newer Go satisfies
+`go 1.22` and stays quiet. The installed version comes from `go version`, carried
+in the report, so the rule executes nothing. Directives that are not plain
+numbers (`1.24rc1`) are not evaluated rather than guessed at, and `GO-002`
+reports loose top-level `.go` files without a module as information: a scratch
+program is legitimate, but Go commands there behave differently than expected.
+
+### Declared databases
+
+`DB-001` joins the two halves of a scan: `package.json` names a known database
+client (`pg`, `mysql2`, `ioredis`, `mongoose`, …) and the port scan found nothing
+listening on that client's default port (`5432`, `3306`, `6379`, `27017`). It is
+information only, because a remote database, a container, a non-default port or
+a service that starts on demand are all ordinary setups. The rule stays silent
+when port inspection was itself limited — absence of a listener is only evidence
+if listeners could be seen at all.
 
 ## Build
 
@@ -271,7 +302,8 @@ go run . --json | grep -c 'SECRET'   # 0 unless the word is in a variable name
 ## Ports and processes
 
 DevDoctor checks a small set of development ports — `3000`, `5173`, `8000`,
-`8080`, `5432`, `6379` — and reports who owns each occupied one:
+`8080` plus the database defaults `3306`, `5432`, `6379` and `27017` — and
+reports who owns each occupied one:
 
 ```text
 [1] ℹ Port 8000 is in use

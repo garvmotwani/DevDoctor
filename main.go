@@ -106,16 +106,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return exitCodeFor(res.Diagnostics)
 }
 
-// installedNodeVersion returns the Node.js version from tool evidence, or ""
-// when Node is absent or its version was not understood. The empty string is
+// installedVersion returns the version reported by one tool check, or "" when
+// that tool is absent or its version was not understood. The empty string is
 // meaningful: rules must not warn about a mismatch they cannot prove.
-func installedNodeVersion(results []tools.Result) string {
+func installedVersion(results []tools.Result, command string) string {
 	for _, r := range results {
-		if r.Tool.Command == "node" && r.Status == tools.StatusOK {
+		if r.Tool.Command == command && r.Status == tools.StatusOK {
 			return r.Version
 		}
 	}
 	return ""
+}
+
+// installedNodeVersion reports the Node.js version from tool evidence.
+func installedNodeVersion(results []tools.Result) string {
+	return installedVersion(results, "node")
+}
+
+// installedGoVersion reports the Go version from tool evidence.
+func installedGoVersion(results []tools.Result) string {
+	return installedVersion(results, "go")
 }
 
 // collect gathers machine and project evidence and runs the rules.
@@ -135,10 +145,15 @@ func collect(root string) (result, error) {
 	// project report before rules run. Rules then compare it with
 	// package.json without executing anything themselves.
 	rep.NodeVersion = installedNodeVersion(foundTools)
+	rep.GoVersion = installedGoVersion(foundTools)
 	ports := checkPorts()
 
 	found := diagnostics.Run(rep, diagnostics.DefaultRules())
 	found = append(found, diagnostics.RunPorts(ports, diagnostics.PortRules())...)
+	// Cross rules read both halves: a project fact plus what the machine is
+	// actually listening on. They run last so their notes sit after the
+	// per-half observations they depend on.
+	found = append(found, diagnostics.RunCross(rep, ports, diagnostics.CrossRules())...)
 
 	return result{
 		System:      system.GetInfo(),
