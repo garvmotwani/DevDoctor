@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"sync"
 	"time"
 )
 
@@ -98,14 +99,20 @@ func Check(tool Tool, timeout time.Duration) Result {
 	return res
 }
 
-// CheckAll checks each tool in turn. Sequential on purpose: output order
-// is stable and it is easy to reason about. Parallelizing is a later,
-// deliberate optimization.
+// CheckAll checks every tool at once. Each check spends its time waiting on a
+// child process, so running them together keeps a scan bounded by the slowest
+// tool rather than by the sum of all of them. Results keep the input order.
 func CheckAll(list []Tool, timeout time.Duration) []Result {
-	results := make([]Result, 0, len(list))
-	for _, t := range list {
-		results = append(results, Check(t, timeout))
+	results := make([]Result, len(list))
+	var wg sync.WaitGroup
+	wg.Add(len(list))
+	for i, t := range list {
+		go func(i int, t Tool) {
+			defer wg.Done()
+			results[i] = Check(t, timeout)
+		}(i, t)
 	}
+	wg.Wait()
 	return results
 }
 

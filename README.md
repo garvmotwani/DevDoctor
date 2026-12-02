@@ -115,8 +115,11 @@ is occupied, DevDoctor tries the next available port through 8089 and prints
 the exact URL to open.
 
 Every scan is re-collected on each page load, so the dashboard always shows
-current evidence rather than a cached snapshot. The page keeps its CSS and
-JavaScript inline — no external assets, fonts or scripts are fetched.
+current evidence rather than a cached snapshot. The page itself arrives
+before the scan runs — it shows a scanning state and fills in the results as
+soon as they are ready — so a reload never sits on a blank tab. The page keeps
+its CSS and JavaScript inline — no external assets, fonts or scripts are
+fetched.
 
 - **Health summary.** A plain-language sentence sits above the count cards:
   "Project looks healthy" when there are no warnings or errors, otherwise
@@ -128,9 +131,10 @@ JavaScript inline — no external assets, fonts or scripts are fetched.
   come from diagnostic ID prefixes (`DEP-`/`DB-`, `ENV-`, `NODE-`/`SCRIPT-`,
   `PORT-`/`PROC-`, `GIT-`, `PY-`, `GO-`, `PKG-`), so a rule's category is never
   hand-written in the UI.
-- **Rescan.** The `Rescan` button reloads the page and therefore re-runs the
-  scan. It never runs a fix, edits project files, or stops a process; DevDoctor
-  labels it "Rescan" rather than suggesting continuous monitoring.
+- **Rescan.** The `Rescan` button re-runs the scan and swaps in the new
+  results in place, showing the same scanning state as a page load. It never
+  runs a fix, edits project files, or stops a process; DevDoctor labels it
+  "Rescan" rather than suggesting continuous monitoring.
 - **Copy-only fixes.** Diagnostics that carry a suggested fix show a
   `Copy fix` button beside the command. It copies the exact string the rule
   produced, using the clipboard API with a fallback that selects the text.

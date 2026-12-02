@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"devdoctor/internal/tools"
 )
 
 func TestDashboardListenerUsesLoopback(t *testing.T) {
@@ -194,7 +196,7 @@ func TestDashboardHasRescanButton(t *testing.T) {
 	if err != nil {
 		t.Fatalf("renderDashboard: %v", err)
 	}
-	for _, want := range []string{`id="rescan"`, ">Rescan</button>", "window.location.reload()"} {
+	for _, want := range []string{`id="rescan"`, ">Rescan</button>", "rescan.addEventListener('click', refresh)"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("dashboard missing %q", want)
 		}
@@ -216,6 +218,89 @@ func TestDashboardEscapesDiagnosticTextAndFix(t *testing.T) {
 	}
 	if !strings.Contains(html, "&lt;img src=x") {
 		t.Error("escaped suggested fix text missing from dashboard")
+	}
+}
+
+// TestDashboardShellIsServedBeforeScanning checks the first response needs no
+// scan: the page arrives with a scanning state, and the results follow from
+// /report. This is what stops a reload from sitting on a blank tab.
+func TestDashboardShellIsServedBeforeScanning(t *testing.T) {
+	stubPorts(t)
+	scanned := false
+	original := checkTools
+	checkTools = func() []tools.Result { scanned = true; return nil }
+	t.Cleanup(func() { checkTools = original })
+
+	dir := writeFixture(t, map[string]string{"package.json": "{}"})
+	rr := httptest.NewRecorder()
+	dashboardHandler(dir).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	if scanned {
+		t.Error("serving the page should not run the tool checks")
+	}
+	body := rr.Body.String()
+	for _, want := range []string{`data-scanning="true"`, `id="scanning-state"`, "Scanning…", `id="rescan"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("scanning page missing %q", want)
+		}
+	}
+	if strings.Contains(body, "<h2>Diagnosis</h2>") {
+		t.Error("the first response should not carry results")
+	}
+	if got := rr.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", got)
+	}
+}
+
+func TestDashboardReportFragment(t *testing.T) {
+	stubTools(t)
+	stubPorts(t)
+	dir := writeFixture(t, map[string]string{"package.json": "{}"})
+	h := dashboardHandler(dir)
+
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/report", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	if !strings.HasPrefix(rr.Header().Get("Content-Type"), "text/html") {
+		t.Errorf("content type = %q", rr.Header().Get("Content-Type"))
+	}
+	body := rr.Body.String()
+	if !strings.Contains(body, "<h2>Diagnosis</h2>") {
+		t.Error("fragment should contain the diagnosis")
+	}
+	if strings.Contains(body, "<!doctype html>") {
+		t.Error("fragment should not be a whole page")
+	}
+
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/report", nil))
+	if rr.Code != http.StatusMethodNotAllowed {
+		t.Errorf("status = %d, want %d", rr.Code, http.StatusMethodNotAllowed)
+	}
+}
+
+// TestDashboardFullReportFallback covers the no-JavaScript path.
+func TestDashboardFullReportFallback(t *testing.T) {
+	stubTools(t)
+	stubPorts(t)
+	dir := writeFixture(t, map[string]string{"package.json": "{}"})
+	rr := httptest.NewRecorder()
+	dashboardHandler(dir).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/?scan=1", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	body := rr.Body.String()
+	for _, want := range []string{"<h2>Diagnosis</h2>", "<h2>Project facts</h2>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("finished page missing %q", want)
+		}
+	}
+	if strings.Contains(body, `data-scanning="true"`) {
+		t.Error("a finished page should not be in the scanning state")
 	}
 }
 

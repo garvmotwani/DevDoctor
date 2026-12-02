@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"devdoctor/internal/diagnostics"
+	"devdoctor/internal/system"
 )
 
 // serveDashboard hosts the DevDoctor dashboard on the first available
@@ -46,13 +47,45 @@ func dashboardListener() (net.Listener, error) {
 }
 
 // dashboardHandler is separate from the server so it can be exercised without
-// opening a port. Both routes collect fresh evidence on each request: refresh
-// the page after changing a project and the results update immediately.
+// opening a port.
+//
+// A page load deliberately does not scan. A scan waits on several child
+// processes, so holding the HTML back for it left the browser on a blank tab
+// for about two seconds. The page is served immediately with a scanning state
+// and fetches /report for the results.
 func dashboardHandler(root string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		// Without JavaScript the page would sit on its scanning state forever,
+		// so ?scan=1 renders the finished report in this response instead.
+		if r.URL.Query().Get("scan") == "1" {
+			res, err := collect(root)
+			if err != nil {
+				http.Error(w, "Could not scan project: "+err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if err := dashboardTemplate.ExecuteTemplate(w, "page", newDashboardView(res)); err != nil {
+				return
+			}
+			return
+		}
+		if err := dashboardTemplate.ExecuteTemplate(w, "page", scanningView(root)); err != nil {
+			return
+		}
+	})
+	// /report is the fragment holding the scan results. It comes from the same
+	// template as a full page, so project text is escaped once on the server and
+	// the browser only ever inserts DevDoctor's own markup.
+	mux.HandleFunc("/report", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		res, err := collect(root)
@@ -61,9 +94,8 @@ func dashboardHandler(root string) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := dashboardTemplate.Execute(w, newDashboardView(res)); err != nil {
-			// The response may already have started, so logging is less useful than
-			// returning the template error to the server caller in a future refactor.
+		w.Header().Set("Cache-Control", "no-store")
+		if err := dashboardTemplate.ExecuteTemplate(w, "report", newDashboardView(res)); err != nil {
 			return
 		}
 	})
@@ -90,6 +122,8 @@ func dashboardHandler(root string) http.Handler {
 // keeps the served page and the test rendering identical, and keeps the
 // template free of logic beyond ranging over prepared slices.
 type dashboardView struct {
+	Root        string // absolute project path, shown in the header
+	Scanning    bool   // true on the immediately-served page, before results exist
 	Result      result
 	Summary     jsonSummary
 	Health      string // plain-language headline derived from the summary
@@ -238,12 +272,24 @@ func newDashboardView(res result) dashboardView {
 		})
 	}
 	return dashboardView{
+		Root:        res.Report.Root,
 		Result:      res,
 		Summary:     summary,
 		Health:      healthSummary(summary),
 		InfoNote:    infoNote(summary.Info),
 		Diagnostics: diags,
 		Filters:     dashboardFilters(),
+	}
+}
+
+// scanningView is everything the page needs before a scan has run. The header
+// can be drawn from facts the process already has, so the first response needs
+// no disk or process work at all.
+func scanningView(root string) dashboardView {
+	return dashboardView{
+		Root:     root,
+		Scanning: true,
+		Result:   result{System: system.GetInfo()},
 	}
 }
 
@@ -258,7 +304,11 @@ func newDashboardView(res result) dashboardView {
 //     never innerHTML;
 //   - the only command DevDoctor displays is the SuggestedFix string a rule
 //     already produced, and the dashboard can copy it but never run it.
-var dashboardTemplate = template.Must(template.New("dashboard").Parse(`<!doctype html>
+//
+// dashboardPageHTML is the whole page, including the two named parts it uses:
+// "scanning" for the state before a scan, and "report" for the results, which
+// /report serves on its own.
+var dashboardPageHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DevDoctor</title><style>
 :root{color-scheme:light;font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;background:#f7f7f4;color:#0a0a0a}
@@ -278,6 +328,8 @@ h2{margin:0 0 12px;font-size:.68rem;font-weight:700;letter-spacing:.16em;text-tr
 .card .meta{display:block;margin-top:6px;text-transform:uppercase;letter-spacing:.14em;font-size:.68rem;font-weight:700}
 .warn{color:#c8341c}.error{color:#a30f0f}.info{color:#0a0a0a}
 .healthline{margin:0;font-size:2.875rem;line-height:1.03;font-weight:800;letter-spacing:-.025em}
+.healthline.meta{font-size:1.5rem;letter-spacing:0;font-weight:700}
+button:disabled{cursor:progress;background:#f7f7f4;color:#55554f}
 ul{padding-left:20px;margin:0}li{margin:6px 0}
 .diag{border:2px solid #0a0a0a;border-left-width:6px;border-left-color:#55554f;padding:12px 14px;margin:10px 0;background:#fff}
 .diag strong{font-size:1.02rem}
@@ -294,9 +346,14 @@ button.copy{padding:6px 10px;font-size:.68rem}
 button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2px}
 @media(max-width:650px){.hero{display:block}.grid{grid-template-columns:1fr}.actions{margin-top:12px}.healthline{font-size:2.2rem}}
 </style></head><body><main>
-<div class="hero"><div><h1>DevDoctor <span class="meta">v` + Version + `</span></h1><p class="sub">Local-first developer diagnostics · {{.Result.System.OS}} · {{.Result.System.Architecture}}</p><p class="meta">Scanning {{.Result.Report.Root}}</p></div>
-<div class="actions"><button type="button" id="rescan" title="Reload the report. Nothing on disk or on the machine is changed.">Rescan</button><a href="/api/report">JSON API</a></div></div>
-<section class="panel"><h2>Health</h2><p class="healthline {{if .Summary.Errors}}error{{else if .Summary.Warnings}}warn{{end}}">{{.Health}}</p><p class="meta">{{.InfoNote}}</p></section>
+{{define "scanning"}}<section class="panel"><h2>Health</h2><p class="healthline meta">Scanning…</p><p class="meta">Reading the project, the developer tools and the listening ports. Results appear as soon as the scan finishes.</p></section>{{end}}
+<div class="hero"><div><h1>DevDoctor <span class="meta">v` + Version + `</span></h1><p class="sub">Local-first developer diagnostics · {{.Result.System.OS}} · {{.Result.System.Architecture}}</p><p class="meta">Scanning {{.Root}}</p></div>
+<div class="actions"><button type="button" id="rescan" title="Scan again. Nothing on disk or on the machine is changed.">Rescan</button><a href="/api/report">JSON API</a></div></div>
+<div id="report" aria-live="polite" data-scanning="{{.Scanning}}">{{if .Scanning}}{{template "scanning" .}}{{else}}{{template "report" .}}{{end}}</div>
+<noscript><p class="meta">Results need JavaScript. <a href="?scan=1">Load the finished report</a> instead.</p></noscript>
+<template id="scanning-state">{{template "scanning" .}}</template>
+<template id="failure-state"><section class="panel"><h2>Health</h2><p class="healthline warn">Report unavailable</p><p class="meta">The project could not be scanned. Press Rescan to try again.</p></section></template>
+{{define "report"}}<section class="panel"><h2>Health</h2><p class="healthline {{if .Summary.Errors}}error{{else if .Summary.Warnings}}warn{{end}}">{{.Health}}</p><p class="meta">{{.InfoNote}}</p></section>
 <section class="grid"><div class="card"><div class="number info">{{.Summary.Info}}</div><div class="meta">Information</div></div><div class="card"><div class="number {{if .Summary.Warnings}}warn{{end}}">{{.Summary.Warnings}}</div><div class="meta">Warnings</div></div><div class="card"><div class="number {{if .Summary.Errors}}error{{end}}">{{.Summary.Errors}}</div><div class="meta">Errors</div></div></section>
 <section class="panel"><h2>Diagnosis</h2>
 <div class="filters" role="group" aria-label="Filter diagnostics">{{range .Filters}}<button type="button" class="chip" data-filter="{{.Key}}" aria-pressed="false">{{.Label}}</button>{{end}}</div>
@@ -306,16 +363,17 @@ button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2p
 <p class="meta" id="copy-status" role="status" aria-live="polite"></p>
 </section>
 <section class="panel"><h2>Developer tools</h2><ul>{{range .Result.Tools}}<li><strong>{{.Tool.Name}}</strong> — {{.Status}}{{if .Version}} <span class="meta">{{.Version}}</span>{{end}}</li>{{end}}</ul></section>
-<section class="panel"><h2>Project facts</h2><ul>{{range .Result.Report.Facts}}<li><strong>{{.Label}}</strong>{{if .Detail}} <span class="meta">— {{.Detail}}</span>{{end}}</li>{{else}}<li class="meta">No facts detected.</li>{{end}}</ul></section>
+<section class="panel"><h2>Project facts</h2><ul>{{range .Result.Report.Facts}}<li><strong>{{.Label}}</strong>{{if .Detail}} <span class="meta">— {{.Detail}}</span>{{end}}</li>{{else}}<li class="meta">No facts detected.</li>{{end}}</ul></section>{{end}}
 </main>
 <script>
 (function () {
-  var chips = document.querySelectorAll('button.chip');
-  var items = document.querySelectorAll('article.diag[data-category]');
-  var count = document.getElementById('filter-count');
-  var noMatch = document.getElementById('filter-empty');
-  var emptyAll = document.getElementById('empty-all');
-  var copyStatus = document.getElementById('copy-status');
+  var report = document.getElementById('report');
+  var rescan = document.getElementById('rescan');
+  var scanTemplate = document.getElementById('scanning-state');
+  var failureTemplate = document.getElementById('failure-state');
+  if (!report) { return; }
+
+  var busy = false;
 
   function matches(el, filter) {
     if (filter === 'all') { return true; }
@@ -325,6 +383,11 @@ button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2p
   }
 
   function apply(filter) {
+    var chips = report.querySelectorAll('button.chip');
+    var items = report.querySelectorAll('article.diag[data-category]');
+    var count = document.getElementById('filter-count');
+    var noMatch = document.getElementById('filter-empty');
+    var emptyAll = document.getElementById('empty-all');
     var shown = 0;
     for (var i = 0; i < items.length; i++) {
       var ok = matches(items[i], filter);
@@ -344,16 +407,14 @@ button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2p
     if (emptyAll) { emptyAll.hidden = items.length > 0; }
   }
 
-  for (var c = 0; c < chips.length; c++) {
-    chips[c].addEventListener('click', function () {
-      apply(this.getAttribute('data-filter'));
-    });
-  }
-  apply('all');
-
-  var rescan = document.getElementById('rescan');
-  if (rescan) {
-    rescan.addEventListener('click', function () { window.location.reload(); });
+  function bindFilters() {
+    var chips = report.querySelectorAll('button.chip');
+    for (var c = 0; c < chips.length; c++) {
+      chips[c].addEventListener('click', function () {
+        apply(this.getAttribute('data-filter'));
+      });
+    }
+    apply('all');
   }
 
   function selectFix(button) {
@@ -380,43 +441,94 @@ button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2p
   }
 
   function announce(text) {
+    var copyStatus = document.getElementById('copy-status');
     if (copyStatus) { copyStatus.textContent = text; }
   }
 
-  var copies = document.querySelectorAll('button.copy');
-  for (var k = 0; k < copies.length; k++) {
-    copies[k].addEventListener('click', function () {
-      var button = this;
-      var text = button.getAttribute('data-copy');
-      if (!text) { return; }
-      function fallback() {
-        if (selectFix(button)) {
-          flash(button, 'Selected');
-          announce('Clipboard unavailable. The fix text is selected; press Ctrl+C or Cmd+C.');
-        } else {
-          flash(button, 'Copy failed');
-          announce('Could not copy the suggested fix. Select the text and copy it manually.');
+  function bindCopyButtons() {
+    var copies = report.querySelectorAll('button.copy');
+    for (var k = 0; k < copies.length; k++) {
+      copies[k].addEventListener('click', function () {
+        var button = this;
+        var text = button.getAttribute('data-copy');
+        if (!text) { return; }
+        function fallback() {
+          if (selectFix(button)) {
+            flash(button, 'Selected');
+            announce('Clipboard unavailable. The fix text is selected; press Ctrl+C or Cmd+C.');
+          } else {
+            flash(button, 'Copy failed');
+            announce('Could not copy the suggested fix. Select the text and copy it manually.');
+          }
         }
-      }
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-          flash(button, 'Copied');
-          announce('Copied suggested fix. DevDoctor never runs it for you.');
-        }, fallback);
-      } else {
-        fallback();
-      }
-    });
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            flash(button, 'Copied');
+            announce('Copied suggested fix. DevDoctor never runs it for you.');
+          }, fallback);
+        } else {
+          fallback();
+        }
+      });
+    }
   }
+
+  function enhance() {
+    bindFilters();
+    bindCopyButtons();
+  }
+
+  function refresh() {
+    if (busy) { return; }
+    busy = true;
+    if (scanTemplate && scanTemplate.content) {
+      report.replaceChildren(document.importNode(scanTemplate.content, true));
+    }
+    report.setAttribute('data-scanning', 'true');
+    if (rescan) { rescan.disabled = true; }
+    fetch('/report')
+      .then(function (response) {
+        if (!response.ok) { throw new Error('HTTP ' + response.status); }
+        return response.text();
+      })
+      .then(function (markup) {
+        var parsed = new DOMParser().parseFromString(markup, 'text/html');
+        var nodes = [];
+        for (var i = 0; i < parsed.body.childNodes.length; i++) {
+          nodes.push(document.importNode(parsed.body.childNodes[i], true));
+        }
+        report.replaceChildren.apply(report, nodes);
+        enhance();
+      })
+      .catch(function () {
+        if (failureTemplate && failureTemplate.content) {
+          report.replaceChildren(document.importNode(failureTemplate.content, true));
+        }
+      })
+      .finally(function () {
+        busy = false;
+        report.removeAttribute('data-scanning');
+        if (rescan) { rescan.disabled = false; }
+      });
+  }
+
+  enhance();
+  if (rescan) { rescan.addEventListener('click', refresh); }
+  if (report.getAttribute('data-scanning') === 'true') { refresh(); }
 }());
 </script>
-</body></html>`))
+</body></html>`
+
+// dashboardTemplate is the page and its named parts, parsed once at startup.
+// Parsing panics on a malformed template, which is a programming error in
+// DevDoctor's own source rather than something a project can trigger.
+var dashboardTemplate = template.Must(template.New("page").Parse(dashboardPageHTML))
 
 // renderDashboard is used by tests to verify that templates remain safe to
 // render even when facts or diagnostics contain HTML-looking project text.
 func renderDashboard(res result) (string, error) {
 	var out bytes.Buffer
-	if err := dashboardTemplate.Execute(&out, newDashboardView(res)); err != nil {
+	if err := dashboardTemplate.ExecuteTemplate(&out, "page", newDashboardView(res)); err != nil {
 		return "", fmt.Errorf("render dashboard: %w", err)
 	}
 	return out.String(), nil
