@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="850" viewBox="0 0 1200 850" role="img" aria-labelledby="title desc">
   <title id="title">DevDoctor local diagnostics dashboard preview</title>
-  <desc id="desc">A light, flat dashboard: a bordered header bar, a large health statement, three square summary cells, developer tools, project facts, and a diagnosis list with filter buttons and one dependency warning.</desc>
+  <desc id="desc">A light, flat dashboard: a bordered header bar with the operating system and architecture, a large health statement, three square summary cells, then a diagnosis list with eleven filter buttons and three diagnostics, followed by developer tools and project facts.</desc>
   <defs>
     <style>
       text{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
@@ -8,7 +8,7 @@
       .version{font-size:11px;font-weight:600;letter-spacing:1.4px;fill:#55554f}
       .sub{font-size:12.5px;fill:#55554f}
       .cap{font-size:10.5px;font-weight:700;letter-spacing:1.8px;fill:#55554f}
-      .health{font-size:38px;font-weight:800;letter-spacing:-0.6px;fill:#0a0a0a}
+      .health{font-size:38px;font-weight:800;letter-spacing:-0.6px;fill:#c8341c}
       .num{font-size:40px;font-weight:800;fill:#0a0a0a}
       .num-warn{font-size:40px;font-weight:800;fill:#c8341c}
       .cell-label{font-size:10.5px;font-weight:700;letter-spacing:1.6px;fill:#0a0a0a}
@@ -21,70 +21,99 @@
     </style>
   </defs>
 
-  <rect width="1200" height="675" fill="#f7f7f4"/>
+  <rect width="1200" height="850" fill="#f7f7f4"/>
 
-  <rect x="24" y="20" width="1152" height="66" fill="#f7f7f4" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="44" y="47" class="wordmark">DEVDOCTOR</text>
-  <text x="176" y="47" class="version">V0.1</text>
-  <text x="44" y="70" class="sub">Local-first developer diagnostics · scanning C:\projects\sample-app</text>
-  <rect x="944" y="34" width="84" height="30" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="986" y="54" class="chip">RESCAN</text>
-  <text x="1044" y="54" class="chip" style="text-anchor:start">JSON API</text>
-  <line x1="1044" y1="59" x2="1108" y2="59" stroke="#0a0a0a" stroke-width="1.5"/>
+  <!-- header: wordmark, version, platform line and the scanned path -->
+  <rect x="24" y="18" width="1152" height="78" fill="#f7f7f4" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="44" y="44" class="wordmark">DEVDOCTOR</text>
+  <text x="176" y="44" class="version">V0.1</text>
+  <text x="44" y="65" class="sub">Local-first developer diagnostics · windows · amd64</text>
+  <text x="44" y="84" class="small">Scanning C:\projects\sample-app</text>
+  <rect x="944" y="32" width="84" height="30" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="986" y="52" class="chip">RESCAN</text>
+  <text x="1044" y="52" class="chip" style="text-anchor:start">JSON API</text>
+  <line x1="1044" y1="57" x2="1108" y2="57" stroke="#0a0a0a" stroke-width="1.5"/>
 
-  <rect x="24" y="100" width="1152" height="104" fill="#f7f7f4" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="44" y="126" class="cap">HEALTH</text>
-  <text x="44" y="170" class="health">1 warning needs attention</text>
-  <text x="44" y="192" class="small">One dependency problem is likely blocking startup.</text>
+  <!-- health summary -->
+  <rect x="24" y="106" width="1152" height="94" fill="#f7f7f4" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="44" y="132" class="cap">HEALTH</text>
+  <text x="44" y="174" class="health">3 warnings need attention</text>
+  <text x="44" y="192" class="small">2 informational notes, not treated as problems</text>
 
-  <rect x="24" y="216" width="376" height="88" fill="#d8ff3e" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="46" y="268" class="num">2</text>
-  <text x="46" y="288" class="cell-label">INFORMATION</text>
-  <rect x="412" y="216" width="376" height="88" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="434" y="268" class="num-warn">1</text>
-  <text x="434" y="288" class="cell-label-muted">WARNINGS</text>
-  <rect x="800" y="216" width="376" height="88" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="822" y="268" class="num">0</text>
-  <text x="822" y="288" class="cell-label-muted">ERRORS</text>
+  <!-- severity counts -->
+  <rect x="24" y="210" width="376" height="78" fill="#d8ff3e" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="46" y="256" class="num">2</text>
+  <text x="46" y="274" class="cell-label">INFORMATION</text>
+  <rect x="412" y="210" width="376" height="78" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="434" y="256" class="num-warn">3</text>
+  <text x="434" y="274" class="cell-label-muted">WARNINGS</text>
+  <rect x="800" y="210" width="376" height="78" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="822" y="256" class="num">0</text>
+  <text x="822" y="274" class="cell-label-muted">ERRORS</text>
 
-  <rect x="24" y="316" width="558" height="132" fill="#f7f7f4" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="44" y="340" class="cap">DEVELOPER TOOLS</text>
-  <text x="44" y="368" class="name">Git</text><text x="196" y="368" class="small">2.39.1</text>
-  <text x="44" y="394" class="name">Node.js</text><text x="196" y="394" class="small">24.20.0</text>
-  <text x="44" y="420" class="name">Docker</text><text x="196" y="420" class="small">29.7.2</text>
+  <!-- diagnosis comes before the reference panels -->
+  <rect x="24" y="298" width="1152" height="322" fill="#f7f7f4" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="44" y="322" class="cap">DIAGNOSIS</text>
 
-  <rect x="594" y="316" width="582" height="132" fill="#f7f7f4" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="614" y="340" class="cap">PROJECT FACTS</text>
-  <text x="614" y="368" class="name">Git repository</text>
-  <text x="614" y="394" class="name">framework</text><text x="724" y="394" class="small">— Next.js</text>
-  <text x="614" y="420" class="name">package manager</text><text x="752" y="420" class="small">— pnpm</text>
+  <rect x="44" y="332" width="46" height="28" fill="#0a0a0a" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="67" y="351" class="chip-on">ALL</text>
+  <rect x="98" y="332" width="82" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="139" y="351" class="chip">WARNINGS</text>
+  <rect x="188" y="332" width="104" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="240" y="351" class="chip">INFORMATION</text>
+  <rect x="300" y="332" width="112" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="356" y="351" class="chip">DEPENDENCIES</text>
+  <rect x="420" y="332" width="104" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="472" y="351" class="chip">ENVIRONMENT</text>
+  <rect x="532" y="332" width="76" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="570" y="351" class="chip">NODE.JS</text>
+  <rect x="616" y="332" width="62" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="647" y="351" class="chip">PORTS</text>
 
-  <rect x="24" y="460" width="1152" height="191" fill="#f7f7f4" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="44" y="484" class="cap">DIAGNOSIS</text>
+  <rect x="44" y="366" width="46" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="67" y="385" class="chip">GIT</text>
+  <rect x="98" y="366" width="68" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="132" y="385" class="chip">PYTHON</text>
+  <rect x="174" y="366" width="44" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="196" y="385" class="chip">GO</text>
+  <rect x="226" y="366" width="178" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="315" y="385" class="chip">PROJECT CONFIGURATION</text>
 
-  <rect x="44" y="496" width="46" height="28" fill="#0a0a0a" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="67" y="515" class="chip-on">ALL</text>
-  <rect x="98" y="496" width="84" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="140" y="515" class="chip">WARNINGS</text>
-  <rect x="190" y="496" width="104" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="242" y="515" class="chip">INFORMATION</text>
-  <rect x="302" y="496" width="112" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="358" y="515" class="chip">DEPENDENCIES</text>
-  <rect x="422" y="496" width="104" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="474" y="515" class="chip">ENVIRONMENT</text>
-  <rect x="534" y="496" width="62" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="565" y="515" class="chip">PORTS</text>
-  <rect x="604" y="496" width="44" height="28" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="626" y="515" class="chip">GIT</text>
+  <text x="44" y="418" class="small">Showing 5 of 5 diagnostics.</text>
 
-  <text x="44" y="546" class="small">Showing 1 of 3 diagnostics.</text>
+  <rect x="44" y="428" width="1112" height="76" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <rect x="44" y="428" width="6" height="76" fill="#c8341c"/>
+  <text x="64" y="454" class="name">ENV-005 · Local .env is not ignored by Git</text>
+  <text x="64" y="474" class="small">A commit that adds every file can publish local secrets.</text>
+  <text x="64" y="492" class="small">Evidence: .env exists in a Git working tree; .gitignore does not list .env.</text>
 
-  <rect x="24" y="556" width="1152" height="82" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
-  <rect x="24" y="556" width="6" height="82" fill="#c8341c"/>
-  <text x="48" y="582" class="name">DEP-001 · Node dependencies may not be installed</text>
-  <text x="48" y="602" class="small">package.json exists, but node_modules was not found.</text>
-  <rect x="48" y="608" width="112" height="22" fill="#f7f7f4" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="57" y="623" class="mono">pnpm install</text>
-  <rect x="172" y="608" width="82" height="22" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
-  <text x="213" y="623" class="mono" style="text-anchor:middle;font-size:10.5px;letter-spacing:1.2px;font-weight:700">COPY</text>
+  <rect x="44" y="514" width="1112" height="90" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <rect x="44" y="514" width="6" height="90" fill="#c8341c"/>
+  <text x="64" y="540" class="name">DEP-001 · Node dependencies may not be installed</text>
+  <text x="64" y="560" class="small">Evidence: package.json exists; node_modules does not exist.</text>
+  <rect x="64" y="570" width="112" height="22" fill="#f7f7f4" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="73" y="585" class="mono">npm install</text>
+  <rect x="188" y="570" width="82" height="22" fill="#ffffff" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="229" y="585" class="mono" style="text-anchor:middle;font-size:10.5px;letter-spacing:1.2px;font-weight:700">COPY FIX</text>
+
+  <!-- reference panels follow the diagnosis -->
+  <rect x="24" y="632" width="1152" height="96" fill="#f7f7f4" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="44" y="656" class="cap">DEVELOPER TOOLS</text>
+  <text x="64" y="678" class="name">Git</text>
+  <text x="120" y="678" class="small">— OK</text>
+  <text x="176" y="678" class="small">2.56.0</text>
+  <text x="64" y="696" class="name">Node.js</text>
+  <text x="140" y="696" class="small">— OK</text>
+  <text x="196" y="696" class="small">24.20.0</text>
+  <text x="64" y="714" class="name">Docker</text>
+  <text x="140" y="714" class="small">— OK</text>
+  <text x="196" y="714" class="small">29.7.2</text>
+
+  <rect x="24" y="740" width="1152" height="96" fill="#f7f7f4" stroke="#0a0a0a" stroke-width="2"/>
+  <text x="44" y="764" class="cap">PROJECT FACTS</text>
+  <text x="64" y="786" class="name">Node.js project</text>
+  <text x="64" y="804" class="name">framework</text>
+  <text x="164" y="804" class="small">— Vite</text>
+  <text x="64" y="822" class="name">package manager</text>
+  <text x="216" y="822" class="small">— npm</text>
 </svg>

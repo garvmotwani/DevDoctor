@@ -117,7 +117,10 @@ the exact URL to open.
 Every scan is re-collected on each page load, so the dashboard always shows
 current evidence rather than a cached snapshot. The page itself arrives
 before the scan runs — it shows a scanning state and fills in the results as
-soon as they are ready — so a reload never sits on a blank tab. The page keeps
+soon as they are ready — so a reload never sits on a blank tab. The results
+come from a `GET /report` HTML fragment that the page inserts, and
+`GET /api/report` returns the same scan as JSON; with JavaScript disabled,
+`/?scan=1` renders the finished report in a single response. The page keeps
 its CSS and JavaScript inline — no external assets, fonts or scripts are
 fetched.
 
@@ -162,22 +165,40 @@ report.
 
 ## Project health checks
 
-These checks run on the evidence above, deterministically and offline:
+These checks run on the evidence the scan collected, deterministically and
+offline:
 
 | ID           | Level   | What it reports                                                    |
 | ------------ | ------- | ------------------------------------------------------------------ |
+| `PKG-001`    | error   | `package.json` exists but is not valid JSON                        |
+| `DEP-001`    | warning | dependencies are declared but `node_modules` is missing            |
+| `DEP-002`    | warning | lockfiles for more than one package manager                        |
 | `SCRIPT-001` | warning | `package.json` declares none of `dev`, `start`, `build` or `test`   |
 | `SCRIPT-002` | info    | a `build` script but no `test` script                              |
 | `NODE-001`   | warning | the installed Node.js does not satisfy `engines.node`              |
 | `NODE-002`   | info    | `engines.node` uses a range shape DevDoctor does not evaluate       |
 | `GO-001`     | warning | the installed Go is older than the `go` directive in `go.mod`       |
 | `GO-002`     | info    | `.go` files at the top level but no `go.mod`                        |
+| `PY-001`     | info    | a Python dependency file exists but no virtual environment          |
+| `GIT-001`    | info    | project files exist but the directory is not a Git repository       |
+| `ENV-001`    | warning | `.env.example` exists but `.env` does not                           |
+| `ENV-002`    | warning | a variable declared in `.env.example` is missing from `.env`        |
+| `ENV-003`    | warning | a variable in `.env` is declared with an empty value                |
+| `ENV-004`    | warning | a `.env` line is not a `NAME=value` pair                            |
+| `ENV-005`    | warning | `.env` sits in a Git working tree that does not ignore it           |
 | `DB-001`     | info    | a database client is declared but its default port is idle          |
 
 `SCRIPT-001` is a warning because there is no obvious way to run the project,
 not because the project is broken: libraries legitimately ship without these
 scripts. `SCRIPT-002` is information only, since tests may live in CI or a
 separate workspace. Neither rule invents a script for you.
+
+The `.env` rules report variable names and line numbers only, never values.
+`ENV-005` compares the file against `.gitignore` and `.git/info/exclude`, and it
+stays silent when either file cannot be read, so it never calls a `.env`
+unprotected without evidence. It carries no fix command: editing `.gitignore`
+is a file edit, which DevDoctor does not make. `ENV-002` reads `.env.example`
+and `.env` together, so it can only list a name that the example declares.
 
 ### Supported `engines.node` ranges
 
