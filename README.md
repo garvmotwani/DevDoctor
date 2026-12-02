@@ -21,7 +21,9 @@ suggested next step. It never executes a fix automatically.
 - **Local-first by design.** No project data leaves the machine; the dashboard
   binds only to `127.0.0.1`.
 - **Security-aware configuration checks.** `.env` values are discarded during
-  parsing, so they cannot appear in terminal output, JSON, or the dashboard.
+  parsing, so they cannot appear in terminal output, JSON, or the dashboard. A
+  `.env` file that Git is not told to ignore is reported as a warning, because
+  an ordinary commit could publish it.
 - **Practical stack insight.** Detects Go, Node.js, Python, Docker, Git, common
   frameworks, package managers, and occupied development ports.
 - **Automation-ready.** Text, JSON, and documented exit codes support both

@@ -142,6 +142,55 @@ func TestScanInvalidPackageManifestDoesNotAbort(t *testing.T) {
 	}
 }
 
+func TestScanReadsGitIgnorePatterns(t *testing.T) {
+	rep := scan(t, map[string]string{
+		"fakeDir/.git/config": "[core]\n",
+		"fakeDir/.gitignore":  "# local only\n\nnode_modules\n.env.local\n",
+		"fakeDir/.env":        "TOKEN=abc123\n",
+	})
+	if got := strings.Join(rep.IgnorePatterns, ","); got != "node_modules,.env.local" {
+		t.Errorf("IgnorePatterns = %q, want comments and blank lines dropped", got)
+	}
+	if !rep.Present[".gitignore"] {
+		t.Error("expected .gitignore to be recorded as present")
+	}
+	if !rep.Ignores(".env.local") {
+		t.Error("expected .env.local to be ignored")
+	}
+	if rep.Ignores(".env") {
+		t.Error("expected .env NOT to be ignored")
+	}
+}
+
+func TestScanReadsGitInfoExclude(t *testing.T) {
+	rep := scan(t, map[string]string{
+		"fakeDir/.git/info/exclude": ".env\n",
+		"fakeDir/.env":              "TOKEN=abc123\n",
+	})
+	if !rep.Ignores(".env") {
+		t.Error("expected .git/info/exclude to count as ignore evidence")
+	}
+	if rep.IgnoreIncomplete {
+		t.Error("IgnoreIncomplete = true, want false")
+	}
+}
+
+// TestScanGitWorktreeFileIsNotAnError covers a .git *file* (worktrees and
+// submodules): it has no info/exclude to read, and that must not fail the scan
+// or be mistaken for an unreadable ignore file.
+func TestScanGitWorktreeFileIsNotAnError(t *testing.T) {
+	rep := scan(t, map[string]string{
+		"fakeDir/.git": "gitdir: ../.git/worktrees/wt\n",
+		"fakeDir/.env": "TOKEN=abc123\n",
+	})
+	if rep.IgnoreIncomplete {
+		t.Error("IgnoreIncomplete = true, want false")
+	}
+	if rep.Ignores(".env") {
+		t.Error("expected .env NOT to be ignored")
+	}
+}
+
 func TestScanPythonProject(t *testing.T) {
 	files := map[string]string{
 		"fakeDir/requirements.txt": "requests==2.31.0\n",

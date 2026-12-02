@@ -310,6 +310,48 @@ func TestMalformedEnvLines(t *testing.T) {
 	}
 }
 
+func TestEnvFileNotIgnored(t *testing.T) {
+	repo := func(patterns ...string) project.Report {
+		return project.Report{
+			Present:        map[string]bool{".env": true, ".git": true, ".gitignore": true},
+			IgnorePatterns: patterns,
+		}
+	}
+	cases := []struct {
+		name string
+		rep  project.Report
+		want bool
+	}{
+		{"exact .env", repo(".env"), false},
+		{"glob covering .env", repo("*.env"), false},
+		{"anchored .env", repo("/.env"), false},
+		{"any depth .env", repo("**/.env"), false},
+		{"unrelated pattern", repo("node_modules"), true},
+		{"a different dotenv file", repo(".env.local"), true},
+		{"negation re-includes .env", repo(".env", "!.env"), true},
+		{"directory-only pattern", repo(".env/"), true},
+		{"no .gitignore at all", project.Report{Present: map[string]bool{".env": true, ".git": true}}, true},
+		{"not a Git repository", project.Report{Present: map[string]bool{".env": true, ".gitignore": true}}, false},
+		{"no .env file", project.Report{Present: map[string]bool{".git": true, ".gitignore": true}}, false},
+		{"ignore file unreadable", project.Report{
+			Present:          map[string]bool{".env": true, ".git": true},
+			IgnoreIncomplete: true,
+		}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := envFileNotIgnored(tc.rep)
+			if tc.want {
+				// No fix: editing .gitignore is a file change DevDoctor
+				// never makes for the user.
+				wantOne(t, got, "ENV-005", SeverityWarning, "")
+			} else {
+				wantNone(t, got)
+			}
+		})
+	}
+}
+
 func TestRunAppliesRulesInOrder(t *testing.T) {
 	// Fires all the Phase 4 rules; output order must be rule order.
 	rep := report("package.json", "requirements.txt")

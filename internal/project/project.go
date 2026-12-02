@@ -66,6 +66,47 @@ type Report struct {
 	// "Go sources without a module" rule. Only names are read, never
 	// file contents.
 	GoFiles int
+
+	// IgnorePatterns is the pattern text of the project's Git ignore files,
+	// in the order Git applies it: .git/info/exclude first, then .gitignore.
+	// Only pattern lines are kept, and they are never printed: the question
+	// a rule asks is "is this path ignored?", not "what is in .gitignore".
+	IgnorePatterns []string
+
+	// IgnoreIncomplete is true when an ignore file exists but could not be
+	// read. A rule must then stay silent rather than claim a path is
+	// unignored, because that claim would rest on a file it never saw.
+	IgnoreIncomplete bool
+}
+
+// Ignores reports whether the project's Git ignore files ignore name, a
+// path relative to the project root. Only the pattern shapes needed to
+// answer that question are evaluated. Anything not understood is treated as
+// "does not ignore", and a negation that matches is honoured, so a later
+// `!.env` always cancels an earlier `.env`.
+func (r Report) Ignores(name string) bool {
+	ignored := false
+	for _, pattern := range r.IgnorePatterns {
+		negate := strings.HasPrefix(pattern, "!")
+		pattern = strings.TrimPrefix(pattern, "!")
+		// A leading **/ matches at any depth, including the root itself.
+		pattern = strings.TrimPrefix(pattern, "**/")
+		// A leading slash only anchors the pattern at the root, which is
+		// where the paths this tool asks about live.
+		pattern = strings.TrimPrefix(pattern, "/")
+		// Directory-only patterns cannot match a file.
+		if pattern == "" || strings.HasSuffix(pattern, "/") {
+			continue
+		}
+		matched, err := path.Match(pattern, name)
+		if err != nil {
+			continue // malformed pattern: no opinion is safer than a guess
+		}
+		if matched {
+			ignored = !negate
+		}
+	}
+	return ignored
 }
 
 // GoModule is the small part of go.mod worth keeping: the module path and the
@@ -278,6 +319,34 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 		}, nil
 	}
 
+	// Git ignore evidence. A .env file that Git is not told to ignore can be
+	// published by an ordinary commit, so the rules need to know whether the
+	// project's ignore files cover it. Only pattern lines are read, never the
+	// contents of any file they mention.
+	var ignorePatterns []string
+	ignoreIncomplete := false
+	if present[".git"] {
+		// .git is a directory in a normal checkout and a file in a
+		// worktree; only the directory has an info/exclude to read.
+		if info, statErr := fs.Stat(fsys, path.Join(root, ".git")); statErr == nil && info.IsDir() {
+			patterns, ok, readErr := readIgnoreFile(fsys, path.Join(root, ".git", "info", "exclude"))
+			switch {
+			case readErr != nil:
+				ignoreIncomplete = true
+			case ok:
+				ignorePatterns = append(ignorePatterns, patterns...)
+			}
+		}
+	}
+	patterns, hasGitignore, err := readIgnoreFile(fsys, path.Join(root, ".gitignore"))
+	if err != nil {
+		return Report{Root: root}, fmt.Errorf("read .gitignore: %w", err)
+	}
+	if hasGitignore {
+		present[".gitignore"] = true
+		ignorePatterns = append(ignorePatterns, patterns...)
+	}
+
 	// Environment files are parsed here, in the evidence stage, so rules
 	// stay pure functions of the report. env.Parse keeps only names and
 	// shapes — never values — so nothing secret can reach a report, and
@@ -376,16 +445,40 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 	}
 
 	return Report{
-		Root:       root,
-		Present:    present,
-		Env:        envFile,
-		EnvExample: envExample,
-		Package:    pkg,
-		PackageErr: packageErr,
-		GoModule:   goModule,
-		GoFiles:    goFiles,
-		Facts:      facts,
+		Root:             root,
+		Present:          present,
+		Env:              envFile,
+		EnvExample:       envExample,
+		Package:          pkg,
+		PackageErr:       packageErr,
+		GoModule:         goModule,
+		GoFiles:          goFiles,
+		IgnorePatterns:   ignorePatterns,
+		IgnoreIncomplete: ignoreIncomplete,
+		Facts:            facts,
 	}, nil
+}
+
+// readIgnoreFile returns the patterns in one Git ignore file and whether that
+// file exists. Blank lines and comments carry no patterns and are dropped.
+// Everything else is returned as written: the caller decides what a pattern
+// means, and Git's full pattern grammar is deliberately not reimplemented.
+func readIgnoreFile(fsys fs.FS, name string) (patterns []string, exists bool, err error) {
+	data, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		patterns = append(patterns, line)
+	}
+	return patterns, true, nil
 }
 
 // parsePackageManifest reads a deliberately narrow, safe package.json view.

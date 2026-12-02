@@ -22,6 +22,7 @@ func DefaultRules() []Rule {
 		missingNodeModules,
 		missingPythonEnvironment,
 		missingGitRepository,
+		envFileNotIgnored,
 		missingEnvFile,
 		missingEnvKeys,
 		emptyEnvVariables,
@@ -129,6 +130,38 @@ func missingGitRepository(rep project.Report) []Diagnostic {
 		Description:  "This directory contains project files, but no .git directory was found, so changes here are not under version control.",
 		Evidence:     fmt.Sprintf("%s found; .git does not exist.", strings.Join(files, ", ")),
 		SuggestedFix: "git init",
+	}}
+}
+
+// envFileNotIgnored implements ENV-005: a local .env sits in a Git working
+// tree that does not ignore it. This is the one environment finding with a
+// consequence outside the machine: an ordinary `git add -A` can publish local
+// secrets, and a commit already made keeps them in the repository's history.
+//
+// The rule reads no values and runs no Git commands, so it states only what
+// the ignore files say. It stays silent when an ignore file could not be read,
+// because "not ignored" would then be a claim without evidence.
+func envFileNotIgnored(rep project.Report) []Diagnostic {
+	if !rep.Present[".env"] || !rep.Present[".git"] || rep.IgnoreIncomplete {
+		return nil
+	}
+	if rep.Ignores(".env") {
+		return nil
+	}
+	evidence := ".env exists in a Git working tree; .gitignore does not exist."
+	if rep.Present[".gitignore"] {
+		evidence = ".env exists in a Git working tree; .gitignore does not list .env."
+	}
+	return []Diagnostic{{
+		ID:       "ENV-005",
+		Severity: SeverityWarning,
+		Title:    "Local .env is not ignored by Git",
+		Description: "This directory is a Git repository and contains a .env file, but Git is not told to ignore it. " +
+			"A commit that adds every file can publish local secrets, and anything already committed stays in the " +
+			"repository's history even after the file is ignored.",
+		Evidence: evidence,
+		// No SuggestedFix: changing .gitignore is a file edit, and
+		// DevDoctor never edits project files.
 	}}
 }
 
