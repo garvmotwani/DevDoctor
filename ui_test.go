@@ -228,7 +228,7 @@ func TestDashboardShellIsServedBeforeScanning(t *testing.T) {
 	stubPorts(t)
 	scanned := false
 	original := checkTools
-	checkTools = func() []tools.Result { scanned = true; return nil }
+	checkTools = func([]tools.Tool) []tools.Result { scanned = true; return nil }
 	t.Cleanup(func() { checkTools = original })
 
 	dir := writeFixture(t, map[string]string{"package.json": "{}"})

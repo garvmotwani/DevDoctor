@@ -1,8 +1,9 @@
 package tools
 
-// Defaults returns the tools DevDoctor knows how to check in Phase 2.
+// Defaults returns every tool DevDoctor knows how to check in Phase 2.
 // This list is policy, not mechanism: adding a tool is one entry here
-// and no changes anywhere else.
+// and no changes anywhere else. It is a catalogue, not a checklist —
+// the caller selects the tools the scanned project actually requires.
 func Defaults() []Tool {
 	return []Tool{
 		{

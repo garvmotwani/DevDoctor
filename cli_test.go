@@ -15,7 +15,7 @@ import (
 func stubTools(t *testing.T) {
 	t.Helper()
 	original := checkTools
-	checkTools = func() []tools.Result { return nil }
+	checkTools = func([]tools.Tool) []tools.Result { return nil }
 	t.Cleanup(func() { checkTools = original })
 }
 

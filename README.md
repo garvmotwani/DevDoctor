@@ -25,7 +25,9 @@ suggested next step. It never executes a fix automatically.
   `.env` file that Git is not told to ignore is reported as a warning, because
   an ordinary commit could publish it.
 - **Practical stack insight.** Detects Go, Node.js, Python, Docker, Git, common
-  frameworks, package managers, and occupied development ports.
+  frameworks, package managers, and occupied development ports. Tool checks are
+  scoped to the project: only the toolchains its own files require are looked
+  up, so a Go module is never told about Docker.
 - **Automation-ready.** Text, JSON, and documented exit codes support both
   human workflows and CI scripts.
 
@@ -134,6 +136,14 @@ fetched.
   come from diagnostic ID prefixes (`DEP-`/`DB-`, `ENV-`, `NODE-`/`SCRIPT-`,
   `PORT-`/`PROC-`, `GIT-`, `PY-`, `GO-`, `PKG-`), so a rule's category is never
   hand-written in the UI.
+- **Developer tools.** The tools panel lists only what the scanned project
+  needs: a `go.mod` or top-level `.go` files check Go, `package.json` and the
+  Node.js lockfiles check Node.js plus the package manager those lockfiles
+  name, Python manifests check Python and pip, a `Dockerfile` or Compose file
+  checks Docker, and a Git working tree checks Git. A required tool that is
+  missing still appears, marked not found — that absence is the finding. A
+  directory with no recognizable project files reports no required tools
+  rather than an inventory of the machine.
 - **Rescan.** The `Rescan` button re-runs the scan and swaps in the new
   results in place, showing the same scanning state as a page load. It never
   runs a fix, edits project files, or stops a process; DevDoctor labels it
@@ -306,7 +316,7 @@ does not exist, a path that is a file — are written to stderr and exit `2`.
 - `version` — the DevDoctor version
 - `root` — the absolute path that was scanned
 - `system` — `os` and `architecture`
-- `tools` — `name`, `status` (`ok`, `not_found`, `error`) and `version` when known
+- `tools` — `name`, `status` (`ok`, `not_found`, `error`) and `version` when known, for the tools the scanned project requires
 - `ports` — occupied development ports as `port`, `protocol`, and `process`/`pid` when readable
 - `facts` — project facts as `label` and `detail`
 - `diagnostics` — `id`, `severity`, `title`, `description`, `evidence`, `suggestedFix`

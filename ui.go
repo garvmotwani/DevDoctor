@@ -362,7 +362,7 @@ button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2p
 <p class="meta" id="filter-empty" hidden>No diagnostics match this filter.</p>
 <p class="meta" id="copy-status" role="status" aria-live="polite"></p>
 </section>
-<section class="panel"><h2>Developer tools</h2><ul>{{range .Result.Tools}}<li><strong>{{.Tool.Name}}</strong> — {{.Status}}{{if .Version}} <span class="meta">{{.Version}}</span>{{end}}</li>{{end}}</ul></section>
+<section class="panel"><h2>Developer tools</h2><ul>{{range .Result.Tools}}<li><strong>{{.Tool.Name}}</strong> — {{.Status}}{{if .Version}} <span class="meta">{{.Version}}</span>{{end}}</li>{{else}}<li class="meta">No tools required by this project.</li>{{end}}</ul></section>
 <section class="panel"><h2>Project facts</h2><ul>{{range .Result.Report.Facts}}<li><strong>{{.Label}}</strong>{{if .Detail}} <span class="meta">— {{.Detail}}</span>{{end}}</li>{{else}}<li class="meta">No facts detected.</li>{{end}}</ul></section>{{end}}
 </main>
 <script>

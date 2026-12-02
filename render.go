@@ -26,6 +26,9 @@ func renderHuman(w io.Writer, res result) {
 	fmt.Fprintln(w, "DEVELOPER TOOLS")
 	fmt.Fprintln(w, "────────────────────────────")
 	fmt.Fprintln(w)
+	if len(res.Tools) == 0 {
+		fmt.Fprintln(w, "No tools required by this project.")
+	}
 	for _, r := range res.Tools {
 		switch r.Status {
 		case tools.StatusOK:

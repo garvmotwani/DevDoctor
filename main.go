@@ -44,9 +44,11 @@ type result struct {
 }
 
 // checkTools is a variable so tests can capture rendering and exit
-// codes without spawning real version commands.
-var checkTools = func() []tools.Result {
-	return tools.CheckAll(tools.Defaults(), 3*time.Second)
+// codes without spawning real version commands. It takes the list the
+// project asked for, so a scan never runs a version command whose answer
+// no part of the report could use.
+var checkTools = func(list []tools.Tool) []tools.Result {
+	return tools.CheckAll(list, 3*time.Second)
 }
 
 // checkPorts is a variable for the same reason: tests must not depend
@@ -128,6 +130,74 @@ func installedGoVersion(results []tools.Result) string {
 	return installedVersion(results, "go")
 }
 
+// requiredTools selects the tool checks the project's own files call for.
+//
+// Checking every tool DevDoctor knows about reported Docker and Python on a
+// project that used neither, and spent time on version commands whose answers
+// no rule could use. Selection is evidence-based: a marker file a tool is
+// responsible for puts that tool on the list, and a marker's absence keeps it
+// off. A selected tool is still checked when it is missing, because "Node.js —
+// not found" is exactly the problem the user needs to see.
+func requiredTools(rep project.Report) []tools.Tool {
+	needed := make(map[string]bool, len(tools.Defaults()))
+
+	// A Git working tree needs the Git client: without it the repository
+	// cannot be inspected, committed to or cloned.
+	if rep.Present[".git"] {
+		needed["Git"] = true
+	}
+
+	// Any Node.js marker means the JavaScript toolchain is required.
+	if rep.Present["package.json"] || rep.Present["node_modules"] ||
+		rep.Present["package-lock.json"] || rep.Present["npm-shrinkwrap.json"] ||
+		rep.Present["pnpm-lock.yaml"] || rep.Present["yarn.lock"] || rep.Present["bun.lockb"] {
+		needed["Node.js"] = true
+		// npm ships with Node, so it is required unless a lockfile names a
+		// different manager. With no lockfile at all, npm is the default the
+		// project has not replaced.
+		managers := rep.PackageManagers()
+		if len(managers) == 0 {
+			needed["npm"] = true
+		}
+		for _, manager := range managers {
+			if manager == "npm" {
+				needed["npm"] = true
+			}
+		}
+	}
+
+	// Python projects need Python, plus pip for the requirements.txt and
+	// virtual-environment workflow. Poetry and Pipenv bring their own
+	// installers, which DevDoctor does not check, so pip stays off there.
+	if rep.Present["requirements.txt"] || rep.Present["pyproject.toml"] || rep.Present["setup.py"] ||
+		rep.Present["Pipfile"] || rep.Present["poetry.lock"] || rep.Present[".venv"] || rep.Present["venv"] {
+		needed["Python"] = true
+		if !rep.Present["Pipfile"] && !rep.Present["poetry.lock"] {
+			needed["pip"] = true
+		}
+	}
+
+	// Go sources without a module still need the toolchain on PATH, which is
+	// why GoFiles counts as evidence alongside go.mod.
+	if rep.Present["go.mod"] || rep.GoFiles > 0 {
+		needed["Go"] = true
+	}
+
+	if rep.Present["Dockerfile"] || rep.Present["docker-compose.yml"] ||
+		rep.Present["compose.yml"] || rep.Present["compose.yaml"] {
+		needed["Docker"] = true
+	}
+
+	list := tools.Defaults()
+	out := make([]tools.Tool, 0, len(list))
+	for _, tool := range list {
+		if needed[tool.Name] {
+			out = append(out, tool)
+		}
+	}
+	return out
+}
+
 // collect gathers machine and project evidence and runs the rules.
 // Rules are pure functions over the collected evidence, so nothing
 // here touches the disk a second time.
@@ -140,7 +210,7 @@ func collect(root string) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	foundTools := checkTools()
+	foundTools := checkTools(requiredTools(rep))
 	// The installed Node.js version is tool evidence, so it joins the
 	// project report before rules run. Rules then compare it with
 	// package.json without executing anything themselves.
