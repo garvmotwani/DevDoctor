@@ -294,13 +294,10 @@ button.copy{padding:6px 10px;font-size:.68rem}
 button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2px}
 @media(max-width:650px){.hero{display:block}.grid{grid-template-columns:1fr}.actions{margin-top:12px}.healthline{font-size:2.2rem}}
 </style></head><body><main>
-<div class="hero"><div><h1>DevDoctor <span class="meta">v` + Version + `</span></h1><p class="sub">Local-first developer diagnostics</p><p class="meta">Scanning {{.Result.Report.Root}}</p></div>
+<div class="hero"><div><h1>DevDoctor <span class="meta">v` + Version + `</span></h1><p class="sub">Local-first developer diagnostics · {{.Result.System.OS}} · {{.Result.System.Architecture}}</p><p class="meta">Scanning {{.Result.Report.Root}}</p></div>
 <div class="actions"><button type="button" id="rescan" title="Reload the report. Nothing on disk or on the machine is changed.">Rescan</button><a href="/api/report">JSON API</a></div></div>
 <section class="panel"><h2>Health</h2><p class="healthline {{if .Summary.Errors}}error{{else if .Summary.Warnings}}warn{{end}}">{{.Health}}</p><p class="meta">{{.InfoNote}}</p></section>
 <section class="grid"><div class="card"><div class="number info">{{.Summary.Info}}</div><div class="meta">Information</div></div><div class="card"><div class="number {{if .Summary.Warnings}}warn{{end}}">{{.Summary.Warnings}}</div><div class="meta">Warnings</div></div><div class="card"><div class="number {{if .Summary.Errors}}error{{end}}">{{.Summary.Errors}}</div><div class="meta">Errors</div></div></section>
-<section class="panel"><h2>System</h2><span class="meta">{{.Result.System.OS}} · {{.Result.System.Architecture}}</span></section>
-<section class="panel"><h2>Developer tools</h2><ul>{{range .Result.Tools}}<li><strong>{{.Tool.Name}}</strong> — {{.Status}}{{if .Version}} <span class="meta">{{.Version}}</span>{{end}}</li>{{end}}</ul></section>
-<section class="panel"><h2>Project facts</h2><ul>{{range .Result.Report.Facts}}<li><strong>{{.Label}}</strong>{{if .Detail}} <span class="meta">— {{.Detail}}</span>{{end}}</li>{{else}}<li class="meta">No facts detected.</li>{{end}}</ul></section>
 <section class="panel"><h2>Diagnosis</h2>
 <div class="filters" role="group" aria-label="Filter diagnostics">{{range .Filters}}<button type="button" class="chip" data-filter="{{.Key}}" aria-pressed="false">{{.Label}}</button>{{end}}</div>
 <p class="meta" id="filter-count" aria-live="polite"></p>
@@ -308,6 +305,8 @@ button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2p
 <p class="meta" id="filter-empty" hidden>No diagnostics match this filter.</p>
 <p class="meta" id="copy-status" role="status" aria-live="polite"></p>
 </section>
+<section class="panel"><h2>Developer tools</h2><ul>{{range .Result.Tools}}<li><strong>{{.Tool.Name}}</strong> — {{.Status}}{{if .Version}} <span class="meta">{{.Version}}</span>{{end}}</li>{{end}}</ul></section>
+<section class="panel"><h2>Project facts</h2><ul>{{range .Result.Report.Facts}}<li><strong>{{.Label}}</strong>{{if .Detail}} <span class="meta">— {{.Detail}}</span>{{end}}</li>{{else}}<li class="meta">No facts detected.</li>{{end}}</ul></section>
 </main>
 <script>
 (function () {

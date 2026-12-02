@@ -119,6 +119,45 @@ func TestDashboardHasFilterControls(t *testing.T) {
 	}
 }
 
+// TestDashboardPutsDiagnosisBeforeReferencePanels guards the page order: the
+// part that says what is wrong comes before the panels that only describe the
+// machine and the project.
+func TestDashboardPutsDiagnosisBeforeReferencePanels(t *testing.T) {
+	html, err := renderDashboard(sampleResult())
+	if err != nil {
+		t.Fatalf("renderDashboard: %v", err)
+	}
+	diagnosis := strings.Index(html, "<h2>Diagnosis</h2>")
+	tools := strings.Index(html, "<h2>Developer tools</h2>")
+	facts := strings.Index(html, "<h2>Project facts</h2>")
+	if diagnosis < 0 || tools < 0 || facts < 0 {
+		t.Fatalf("missing section headings: diagnosis=%d tools=%d facts=%d", diagnosis, tools, facts)
+	}
+	if diagnosis > tools || diagnosis > facts {
+		t.Errorf("Diagnosis should come first; offsets: diagnosis=%d tools=%d facts=%d", diagnosis, tools, facts)
+	}
+}
+
+// TestDashboardFoldsSystemIntoHeader keeps the OS and architecture in the hero
+// line instead of spending a whole panel on two words.
+func TestDashboardFoldsSystemIntoHeader(t *testing.T) {
+	html, err := renderDashboard(sampleResult())
+	if err != nil {
+		t.Fatalf("renderDashboard: %v", err)
+	}
+	if strings.Contains(html, "<h2>System</h2>") {
+		t.Error("System should not be its own panel")
+	}
+	hero := strings.Index(html, `class="hero"`)
+	system := strings.Index(html, "windows · amd64")
+	if hero < 0 || system < 0 {
+		t.Fatalf("expected the hero to carry the system line: hero=%d system=%d", hero, system)
+	}
+	if strings.Count(html, "windows · amd64") != 1 {
+		t.Error("system line should appear exactly once")
+	}
+}
+
 func TestDashboardFiltersExistWithoutDiagnostics(t *testing.T) {
 	res := sampleResult()
 	res.Diagnostics = nil
