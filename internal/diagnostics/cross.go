@@ -65,9 +65,29 @@ var databaseClients = []databaseClient{
 // The rule stays silent when the port inspection itself was limited: absence of
 // a listener is only evidence if the inspection could see listeners at all.
 func declaredDatabaseNotListening(rep project.Report, s process.Snapshot) []Diagnostic {
-	if s.Note != "" || rep.Package == nil || len(rep.Package.Dependencies) == 0 {
+	if s.Note != "" {
 		return nil
 	}
+
+	// A Node.js manifest and the Python manifests are the two places this scan
+	// learns a client library's name. Keeping them labelled means the evidence
+	// says which file to look at, instead of blaming package.json for a Python
+	// dependency.
+	type declaration struct {
+		source string
+		deps   []string
+	}
+	var declared []declaration
+	if rep.Package != nil && len(rep.Package.Dependencies) > 0 {
+		declared = append(declared, declaration{source: "package.json", deps: rep.Package.Dependencies})
+	}
+	if len(rep.PythonDependencies) > 0 {
+		declared = append(declared, declaration{source: "the Python dependency files", deps: rep.PythonDependencies})
+	}
+	if len(declared) == 0 {
+		return nil
+	}
+
 	listening := make(map[int]bool, len(s.Ports))
 	for _, l := range s.Ports {
 		listening[l.Port] = true
@@ -78,22 +98,28 @@ func declaredDatabaseNotListening(rep project.Report, s process.Snapshot) []Diag
 		if listening[db.Port] {
 			continue
 		}
-		name, ok := matchingDependency(rep.Package.Dependencies, db.Packages)
-		if !ok {
-			continue
+		// One finding per database, even when both a Node.js and a Python
+		// client are declared: they point at the same idle port.
+		for _, group := range declared {
+			name, ok := matchingDependency(group.deps, db.Packages)
+			if !ok {
+				continue
+			}
+			out = append(out, Diagnostic{
+				ID: "DB-001",
+				Explanation: "The rule matches declared dependency names against a fixed table of database clients and their default ports, then looks for that port among the listeners. " +
+					"Dependency names come from package.json or from the Python manifests (requirements.txt, pyproject.toml, Pipfile), which are read for names only. " +
+					"A remote database, a container or a non-default port looks the same as an idle one, which is why this is information, and it stays silent when the port inspection itself was limited.",
+				Severity: SeverityInfo,
+				Title:    fmt.Sprintf("Project declares %s; port %d is not in use", db.Label, db.Port),
+				Description: fmt.Sprintf("%s is declared in %s, and that client usually connects to %s on port %d, "+
+					"but nothing is listening there. The database may be remote, running in a container, or on "+
+					"another port, so this is reported as information rather than a fault.", name, group.source, db.Label, db.Port),
+				Evidence: fmt.Sprintf("%s is declared in %s; no listener was found on port %d.", name, group.source, db.Port),
+				// No SuggestedFix: starting a database is not a safe guess.
+			})
+			break
 		}
-		out = append(out, Diagnostic{
-			ID: "DB-001",
-			Explanation: "The rule matches declared dependency names against a fixed table of database clients and their default ports, then looks for that port among the listeners. " +
-				"A remote database, a container or a non-default port looks the same as an idle one, which is why this is information, and it stays silent when the port inspection itself was limited.",
-			Severity: SeverityInfo,
-			Title:    fmt.Sprintf("Project declares %s; port %d is not in use", db.Label, db.Port),
-			Description: fmt.Sprintf("package.json depends on %s, which usually connects to %s on port %d, "+
-				"but nothing is listening there. The database may be remote, running in a container, or on "+
-				"another port, so this is reported as information rather than a fault.", name, db.Label, db.Port),
-			Evidence: fmt.Sprintf("package.json depends on %s; no listener was found on port %d.", name, db.Port),
-			// No SuggestedFix: starting a database is not a safe guess.
-		})
 	}
 	return out
 }

@@ -213,6 +213,15 @@ included in the report.
 Recognized scripts (`dev`, `start`, `build`, `test`) are summarized as a
 project fact, for example `scripts — dev, build, test`.
 
+For Python projects, dependency *names* are read from `requirements.txt`,
+`pyproject.toml` and `Pipfile`: PEP 621 `[project] dependencies`, optional
+dependency groups, Poetry's dependency tables and Pipfile's `[packages]`
+sections. Version specifiers, extras, environment markers, URLs and hashes are
+discarded, and only the tables that hold dependencies are consulted — a project
+named `redis` does not become a Redis dependency. Names are normalized the way
+PEP 503 defines (case-insensitive, `.` `_` `-` interchangeable) so a rule can
+compare them with a fixed list of client libraries.
+
 For Go projects, only the `module` and `go` directives are read from `go.mod`,
 and they appear as `Go module — github.com/you/project` and `Go version — 1.22`.
 Requirements, `replace` directives and `go.sum` entries are never parsed or
@@ -238,17 +247,17 @@ offline:
 | `GO-002`     | info    | `.go` files at the top level but no `go.mod`                        |
 | `PY-001`     | info    | a Python dependency file exists but no virtual environment          |
 | `GIT-001`    | info    | project files exist but the directory is not a Git repository       |
-| `ENV-001`    | warning | `.env.example` exists but `.env` does not                           |
-| `ENV-002`    | warning | a variable declared in `.env.example` is missing from `.env`        |
+| `ENV-001`    | warning | an example env file exists but `.env` does not                      |
+| `ENV-002`    | warning | a variable declared in the example env file is missing from `.env`  |
 | `ENV-003`    | warning | a variable in `.env` is declared with an empty value                |
 | `ENV-004`    | warning | a `.env` line is not a `NAME=value` pair                            |
 | `ENV-005`    | warning | `.env` sits in a Git working tree that does not ignore it           |
-| `ENV-006`    | info    | a variable is set in `.env` but missing from `.env.example`         |
-| `SEC-001`    | warning | `.env.example` carries a value for a credential-shaped name         |
+| `ENV-006`    | info    | a variable is set in `.env` but missing from the example env file   |
+| `SEC-001`    | warning | the example env file carries a value for a credential-shaped name   |
 | `SEC-002`    | warning | a private-key-shaped file is not ignored by Git                     |
 | `SEC-003`    | warning | `.env.local` or another local env file is not ignored by Git        |
 | `SEC-004`    | info    | `package.json` declares no dependency vulnerability check           |
-| `DB-001`     | info    | a database client is declared but its default port is idle          |
+| `DB-001`     | info    | a declared database client's default port is idle                   |
 | `TOOL-001`   | warning | the project requires a tool that is not installed                   |
 
 `SCRIPT-001` is a warning because there is no obvious way to run the project,
@@ -260,12 +269,17 @@ The `.env` rules report variable names and line numbers only, never values.
 `ENV-005` compares the file against `.gitignore` and `.git/info/exclude`, and it
 stays silent when either file cannot be read, so it never calls a `.env`
 unprotected without evidence. It carries no fix command: editing `.gitignore`
-is a file edit, which DevDoctor does not make. `ENV-002` reads `.env.example`
-and `.env` together, so it can only list a name that the example declares.
-`ENV-006` reads the same pair the other way round and lists names that `.env`
-sets but the example never mentions. It is information rather than a warning
-because a forgotten setting and a machine-local override look identical from
-names alone.
+is a file edit, which DevDoctor does not make.
+
+The example env file may be named `.env.example`, `.env.sample` or
+`.env.template`. All three are recognized, and when a project ships more than
+one the first name in that order is the one read, so the comparison is always
+against the most conventional file present. `ENV-002` reads that file and
+`.env` together, so it can only list a name the example declares; `ENV-006`
+reads the same pair the other way round and lists names that `.env` sets but
+the example never mentions. That second direction is information rather than a
+warning because a forgotten setting and a machine-local override look identical
+from names alone. Every message names whichever file was actually read.
 
 ### Suppressing a rule
 
@@ -293,7 +307,7 @@ and are never stored or printed.
 The `SEC-` rules report exposed configuration, not vulnerabilities. Each one
 states the fact it saw and nothing more:
 
-- `SEC-001` reads `.env.example` and lists credential-shaped names (`*SECRET*`,
+- `SEC-001` reads the example env file and lists credential-shaped names (`*SECRET*`,
   `*TOKEN*`, `*PASSWORD*`, `*_KEY`, …) that hold something other than an
   obvious placeholder. Example files are meant to be committed, so a real value
   there is already shared; the fix is a placeholder plus rotating the value.
@@ -354,13 +368,16 @@ program is legitimate, but Go commands there behave differently than expected.
 
 ### Declared databases
 
-`DB-001` joins the two halves of a scan: `package.json` names a known database
-client (`pg`, `mysql2`, `ioredis`, `mongoose`, …) and the port scan found nothing
-listening on that client's default port (`5432`, `3306`, `6379`, `27017`). It is
-information only, because a remote database, a container, a non-default port or
-a service that starts on demand are all ordinary setups. The rule stays silent
-when port inspection was itself limited — absence of a listener is only evidence
-if listeners could be seen at all.
+`DB-001` joins the two halves of a scan: a manifest names a known database
+client and the port scan found nothing listening on that client's default port
+(`5432`, `3306`, `6379`, `27017`). Names come from `package.json` (`pg`,
+`mysql2`, `ioredis`, `mongoose`, …) or from the project's Python manifests
+(`psycopg2`, `pymysql`, `pymongo`, `redis`, …). It is information only, because
+a remote database, a container, a non-default port or a service that starts on
+demand are all ordinary setups. The rule stays silent when port inspection was
+itself limited — absence of a listener is only evidence if listeners could be
+seen at all — and it names the manifest it matched, so the evidence points at
+the file to look at.
 
 ### Required toolchain
 

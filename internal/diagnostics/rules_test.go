@@ -29,7 +29,20 @@ func envReport(envFile, example *env.File) project.Report {
 	if example != nil {
 		present[".env.example"] = true
 	}
-	return project.Report{Present: present, Env: envFile, EnvExample: example}
+	rep := project.Report{Present: present, Env: envFile, EnvExample: example}
+	if example != nil {
+		rep.EnvExampleFile = ".env.example"
+	}
+	return rep
+}
+
+// exampleReport builds the evidence for a project whose example env file has a
+// non-conventional name.
+func exampleReport(name string, envFile, example *env.File) project.Report {
+	rep := envReport(envFile, example)
+	rep.Present = map[string]bool{".env": envFile != nil, name: example != nil}
+	rep.EnvExampleFile = name
+	return rep
 }
 
 // wantOne asserts exactly one diagnostic was produced and that it
@@ -462,6 +475,57 @@ func TestUndocumentedEnvKeys(t *testing.T) {
 				t.Errorf("Evidence = %q, want it to mention %q", got[0].Evidence, tc.wantTxt)
 			}
 		})
+	}
+}
+
+// TestEnvRulesNameTheExampleFile checks that the rules talk about the file the
+// project actually ships: a project with .env.sample must never be told about a
+// .env.example it does not have.
+func TestEnvRulesNameTheExampleFile(t *testing.T) {
+	for _, name := range []string{".env.sample", ".env.template"} {
+		t.Run(name, func(t *testing.T) {
+			// ENV-002: the example declares B, .env does not set it.
+			env002 := missingEnvKeys(exampleReport(name,
+				&env.File{Keys: []string{"A"}},
+				&env.File{Keys: []string{"A", "B"}},
+			))
+			wantOne(t, env002, "ENV-002", SeverityWarning, "")
+			if !strings.Contains(env002[0].Evidence, name) {
+				t.Errorf("ENV-002 evidence = %q, want %q", env002[0].Evidence, name)
+			}
+
+			// ENV-006: .env sets B, the example never mentions it.
+			env006 := undocumentedEnvKeys(exampleReport(name,
+				&env.File{Keys: []string{"A", "B"}},
+				&env.File{Keys: []string{"A"}},
+			))
+			wantOne(t, env006, "ENV-006", SeverityInfo, "")
+			if !strings.Contains(env006[0].Title, name) || !strings.Contains(env006[0].Evidence, name) {
+				t.Errorf("ENV-006 should name %q, got title %q evidence %q", name, env006[0].Title, env006[0].Evidence)
+			}
+
+			sec001 := envExampleHasValues(exampleReport(name, nil, &env.File{
+				Keys:      []string{"API_KEY"},
+				Populated: []string{"API_KEY"},
+			}))
+			wantOne(t, sec001, "SEC-001", SeverityWarning, "")
+			if !strings.Contains(sec001[0].Title, name) || !strings.Contains(sec001[0].Evidence, name) {
+				t.Errorf("SEC-001 should name %q, got title %q evidence %q", name, sec001[0].Title, sec001[0].Evidence)
+			}
+		})
+	}
+}
+
+func TestMissingEnvFileAcceptsSampleNames(t *testing.T) {
+	rep := project.Report{
+		Present:        map[string]bool{".env.sample": true},
+		EnvExample:     &env.File{Keys: []string{"A"}},
+		EnvExampleFile: ".env.sample",
+	}
+	got := missingEnvFile(rep)
+	wantOne(t, got, "ENV-001", SeverityWarning, "")
+	if !strings.Contains(got[0].Evidence, ".env.sample") {
+		t.Errorf("Evidence = %q, want the sample file named", got[0].Evidence)
 	}
 }
 

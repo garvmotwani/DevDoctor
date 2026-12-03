@@ -36,6 +36,15 @@ func DefaultRules() []Rule {
 	}
 }
 
+// envExampleName is the example env file the scan read. A report built without
+// one falls back to the conventional name, so a message always names a file.
+func envExampleName(rep project.Report) string {
+	if rep.EnvExampleFile != "" {
+		return rep.EnvExampleFile
+	}
+	return ".env.example"
+}
+
 // invalidPackageManifest reports malformed JSON without echoing parser detail
 // or file contents. package.json is executable project configuration, so a
 // syntax error can stop package tools before the application ever starts.
@@ -222,17 +231,18 @@ func envFileNotIgnored(rep project.Report) []Diagnostic {
 // real .env does not. The example is a template; the app usually
 // needs a filled-in copy.
 func missingEnvFile(rep project.Report) []Diagnostic {
-	if rep.Present[".env"] || !rep.Present[".env.example"] {
+	if rep.Present[".env"] || rep.EnvExample == nil {
 		return nil
 	}
+	name := envExampleName(rep)
 	return []Diagnostic{{
 		ID: "ENV-001",
-		Explanation: "The rule compares two file names, .env and .env.example, and reads neither. " +
+		Explanation: "The rule compares two file names, .env and the project's example env file, and reads neither. " +
 			"It therefore cannot say which variables the application needs; ENV-002 does that, and only when both files exist.",
 		Severity:    SeverityWarning,
 		Title:       "No .env file found",
-		Description: "This project includes a .env.example file but no .env file. The example is a template: applications typically expect a real .env with local values, and may fail at startup without one.",
-		Evidence:    ".env.example exists; .env does not exist.",
+		Description: fmt.Sprintf("This project includes a %s file but no .env file. The example is a template: applications typically expect a real .env with local values, and may fail at startup without one.", name),
+		Evidence:    fmt.Sprintf("%s exists; .env does not exist.", name),
 		// No SuggestedFix: copying a file is spelled differently per
 		// platform and shell, and DevDoctor never does it for the user.
 	}}
@@ -254,14 +264,15 @@ func missingEnvKeys(rep project.Report) []Diagnostic {
 	if len(missing) == 0 {
 		return nil
 	}
+	name := envExampleName(rep)
 	return []Diagnostic{{
 		ID: "ENV-002",
 		Explanation: "Both files are parsed for variable names only, and the values are discarded. " +
-			"A name counts as missing only when .env.example declares it and .env does not, so a value supplied by the shell or the host platform still counts as missing here.",
+			"A name counts as missing only when the example env file declares it and .env does not, so a value supplied by the shell or the host platform still counts as missing here.",
 		Severity:    SeverityWarning,
 		Title:       "Environment variables missing from .env",
-		Description: "These variables are declared in .env.example but are not set in .env. If the application reads them at startup, it may fail or behave unexpectedly.",
-		Evidence:    fmt.Sprintf("Declared in .env.example, absent from .env: %s", strings.Join(missing, ", ")),
+		Description: fmt.Sprintf("These variables are declared in %s but are not set in .env. If the application reads them at startup, it may fail or behave unexpectedly.", name),
+		Evidence:    fmt.Sprintf("Declared in %s, absent from .env: %s", name, strings.Join(missing, ", ")),
 	}}
 }
 
@@ -328,16 +339,17 @@ func undocumentedEnvKeys(rep project.Report) []Diagnostic {
 	if len(undocumented) == 0 {
 		return nil
 	}
+	name := envExampleName(rep)
 	return []Diagnostic{{
 		ID: "ENV-006",
 		Explanation: "Both files are parsed for variable names only, and the values are discarded. " +
-			"A name counts as undocumented when .env declares it and .env.example does not; the rule cannot tell a required setting from a machine-local override, which is why it is information rather than a warning.",
+			"A name counts as undocumented when .env declares it and the example env file does not; the rule cannot tell a required setting from a machine-local override, which is why it is information rather than a warning.",
 		Severity: SeverityInfo,
-		Title:    "Environment variables are undocumented in .env.example",
-		Description: "These variables are set in .env but are not listed in .env.example, so someone cloning the project has no way to know " +
-			"they exist and their setup may fail or behave differently. A value that is genuinely machine-local belongs in .env.local " +
-			"instead, but DevDoctor cannot tell the two cases apart from names alone.",
-		Evidence: fmt.Sprintf("Declared in .env, absent from .env.example: %s", strings.Join(undocumented, ", ")),
+		Title:    fmt.Sprintf("Environment variables are undocumented in %s", name),
+		Description: fmt.Sprintf("These variables are set in .env but are not listed in %s, so someone cloning the project has no way to know "+
+			"they exist and their setup may fail or behave differently. A value that is genuinely machine-local belongs in .env.local "+
+			"instead, but DevDoctor cannot tell the two cases apart from names alone.", name),
+		Evidence: fmt.Sprintf("Declared in .env, absent from %s: %s", name, strings.Join(undocumented, ", ")),
 		// No SuggestedFix: documenting a variable means editing a file, and
 		// whether it should be documented at all is the author's call.
 	}}
@@ -380,17 +392,18 @@ func envExampleHasValues(rep project.Report) []Diagnostic {
 	if len(names) == 0 {
 		return nil
 	}
+	name := envExampleName(rep)
 	return []Diagnostic{{
 		ID: "SEC-001",
-		Explanation: "The rule keeps the variable names from .env.example and checks whether the value beside a credential-shaped name is anything other than a placeholder: angle brackets, words like changeme or example, or repeated filler such as ****. " +
+		Explanation: "The rule keeps the variable names from the project's example env file and checks whether the value beside a credential-shaped name is anything other than a placeholder: angle brackets, words like changeme or example, or repeated filler such as ****. " +
 			"Values are inspected for that shape and thrown away, so it cannot tell a real key from a convincing fake — only that a file meant to be published carries a value.",
 		Severity: SeverityWarning,
-		Title:    ".env.example holds credential-shaped values",
+		Title:    fmt.Sprintf("%s holds credential-shaped values", name),
 		Description: "An example environment file is written to be committed and shared, so any value in it is readable by everyone with access to the repository. " +
 			"These variables are named like credentials and hold something other than an obvious placeholder. " +
 			"If any value is real, replace it with a placeholder such as <your-key> and treat the value as exposed: " +
 			"Git keeps it in the history even after the file changes, so rotate it at the provider.",
-		Evidence: fmt.Sprintf(".env.example holds a value for: %s.", strings.Join(names, ", ")),
+		Evidence: fmt.Sprintf("%s holds a value for: %s.", name, strings.Join(names, ", ")),
 		// No SuggestedFix: replacing values is a file edit, and rotation
 		// happens at the provider. DevDoctor only describes both.
 	}}

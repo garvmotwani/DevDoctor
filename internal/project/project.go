@@ -43,13 +43,18 @@ const SuppressionFile = ".devdoctorignore"
 // matching on display labels, so rewording a Fact can never silently
 // break a rule.
 type Report struct {
-	Root       string           // the directory that was scanned
-	Facts      []Fact           // every claim made about the project
-	Present    map[string]bool  // marker paths (slash-separated, relative to Root) that exist
-	Env        *env.File        // parsed .env; nil when the file does not exist
-	EnvExample *env.File        // parsed .env.example; nil when the file does not exist
-	Package    *PackageManifest // parsed package.json; nil when absent or invalid
-	PackageErr bool             // package.json exists but is not valid JSON
+	Root       string          // the directory that was scanned
+	Facts      []Fact          // every claim made about the project
+	Present    map[string]bool // marker paths (slash-separated, relative to Root) that exist
+	Env        *env.File       // parsed .env; nil when the file does not exist
+	EnvExample *env.File       // parsed example env file; nil when none exists
+
+	// EnvExampleFile is the name of the example env file that was read, so a
+	// diagnostic can say ".env.sample" when that is what the project ships
+	// instead of assuming ".env.example".
+	EnvExampleFile string
+	Package        *PackageManifest // parsed package.json; nil when absent or invalid
+	PackageErr     bool             // package.json exists but is not valid JSON
 
 	// NodeVersion is the installed Node.js version observed by the tool
 	// check, e.g. "20.11.0"; "" when Node is absent or its version was
@@ -80,6 +85,12 @@ type Report struct {
 	// from .devdoctorignore at the project root. Only IDs are kept: any reason
 	// written beside one stays in the file and is never stored or printed.
 	Suppressed []string
+
+	// PythonDependencies lists package *names* declared by requirements.txt,
+	// pyproject.toml or Pipfile, normalized and sorted. Versions, extras,
+	// markers and URLs are discarded: no rule reads them, and keeping them
+	// would only widen what a report can carry.
+	PythonDependencies []string
 
 	// IgnorePatterns is the pattern text of the project's Git ignore files,
 	// in the order Git applies it: .git/info/exclude first, then .gitignore.
@@ -244,6 +255,11 @@ type marker struct {
 	label   string // what presence lets us say
 }
 
+// envExampleFiles are the names an example environment file may take, most
+// conventional first. A project may ship any one of them; DevDoctor reads the
+// first that exists and names it in its diagnostics.
+var envExampleFiles = []string{".env.example", ".env.sample", ".env.template"}
+
 // markers is the evidence table. One row per indicator; adding support
 // for a new project type means adding rows here, nothing else.
 var markers = []marker{
@@ -268,9 +284,13 @@ var markers = []marker{
 	{relPath: "docker-compose.yml", label: "Docker configuration"},
 	{relPath: "compose.yml", label: "Docker configuration"},
 	{relPath: "compose.yaml", label: "Docker configuration"},
-	// Environment files
+	// Environment files. The example file has three conventional names; all
+	// are recognized, and the first present one in envExampleFiles order is
+	// the one that gets read.
 	{relPath: ".env", label: ".env"},
 	{relPath: ".env.example", label: ".env.example"},
+	{relPath: ".env.sample", label: ".env.sample"},
+	{relPath: ".env.template", label: ".env.template"},
 	// Local environment files hold real values, unlike the example, so their
 	// presence is recorded for the rules that ask whether Git ignores them.
 	{relPath: ".env.local", label: ".env.local"},
@@ -415,6 +435,7 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 	// shapes — never values — so nothing secret can reach a report, and
 	// therefore nothing secret can reach the terminal.
 	var envFile, envExample *env.File
+	envExampleFile := ""
 	if present[".env"] {
 		f, err := env.ParseFS(fsys, path.Join(root, ".env"))
 		if err != nil {
@@ -449,12 +470,28 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 		goModule = &parsed
 	}
 
-	if present[".env.example"] {
-		f, err := env.ParseFS(fsys, path.Join(root, ".env.example"))
+	// The example env file has three conventional names. Only the first one
+	// present is parsed, so a project shipping both .env.example and
+	// .env.template is compared against the conventional one.
+	for _, name := range envExampleFiles {
+		if !present[name] {
+			continue
+		}
+		f, err := env.ParseFS(fsys, path.Join(root, name))
 		if err != nil {
-			return Report{Root: root}, fmt.Errorf("read .env.example: %w", err)
+			return Report{Root: root}, fmt.Errorf("read %s: %w", name, err)
 		}
 		envExample = &f
+		envExampleFile = name
+		break
+	}
+
+	// Python dependencies are read for names only, exactly like package.json
+	// dependencies: a rule matches declared client libraries against the ports
+	// the machine is listening on.
+	pythonDeps, err := pythonDependencies(fsys, root, present)
+	if err != nil {
+		return Report{Root: root}, fmt.Errorf("read Python dependencies: %w", err)
 	}
 
 	// Emit raw facts in a stable order (sorted), then derived
@@ -508,19 +545,21 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 	}
 
 	return Report{
-		Root:             root,
-		Present:          present,
-		Env:              envFile,
-		EnvExample:       envExample,
-		Package:          pkg,
-		PackageErr:       packageErr,
-		GoModule:         goModule,
-		GoFiles:          goFiles,
-		KeyFiles:         keyFiles,
-		Suppressed:       suppressed,
-		IgnorePatterns:   ignorePatterns,
-		IgnoreIncomplete: ignoreIncomplete,
-		Facts:            facts,
+		Root:               root,
+		Present:            present,
+		Env:                envFile,
+		EnvExample:         envExample,
+		EnvExampleFile:     envExampleFile,
+		PythonDependencies: pythonDeps,
+		Package:            pkg,
+		PackageErr:         packageErr,
+		GoModule:           goModule,
+		GoFiles:            goFiles,
+		KeyFiles:           keyFiles,
+		Suppressed:         suppressed,
+		IgnorePatterns:     ignorePatterns,
+		IgnoreIncomplete:   ignoreIncomplete,
+		Facts:              facts,
 	}, nil
 }
 

@@ -122,6 +122,62 @@ func TestScanWithoutSuppressionFile(t *testing.T) {
 	}
 }
 
+// TestScanReadsExampleEnvFileNames covers the three conventional names: the
+// file that gets read is the first present one, and the report names it.
+func TestScanReadsExampleEnvFileNames(t *testing.T) {
+	cases := []struct {
+		name     string
+		files    map[string]string
+		wantFile string
+		wantKeys []string
+	}{
+		{
+			name:     "conventional example",
+			files:    map[string]string{"fakeDir/.env.example": "A=\n"},
+			wantFile: ".env.example",
+			wantKeys: []string{"A"},
+		},
+		{
+			name:     "sample",
+			files:    map[string]string{"fakeDir/.env.sample": "B=\n"},
+			wantFile: ".env.sample",
+			wantKeys: []string{"B"},
+		},
+		{
+			name:     "template",
+			files:    map[string]string{"fakeDir/.env.template": "C=\n"},
+			wantFile: ".env.template",
+			wantKeys: []string{"C"},
+		},
+		{
+			// A project that ships both is compared against the most
+			// conventional name, not whichever the filesystem returned
+			// first.
+			name: "conventional name wins",
+			files: map[string]string{
+				"fakeDir/.env.example":  "A=\n",
+				"fakeDir/.env.template": "C=\n",
+			},
+			wantFile: ".env.example",
+			wantKeys: []string{"A"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rep := scan(t, tc.files)
+			if rep.EnvExample == nil {
+				t.Fatalf("EnvExample is nil, want %s parsed", tc.wantFile)
+			}
+			if rep.EnvExampleFile != tc.wantFile {
+				t.Errorf("EnvExampleFile = %q, want %q", rep.EnvExampleFile, tc.wantFile)
+			}
+			if !reflect.DeepEqual(rep.EnvExample.Keys, tc.wantKeys) {
+				t.Errorf("example keys = %v, want %v", rep.EnvExample.Keys, tc.wantKeys)
+			}
+		})
+	}
+}
+
 func TestScanNodeProject(t *testing.T) {
 	rep := scan(t, nodeProject)
 	wantLabels(t, rep,

@@ -74,6 +74,44 @@ func TestDeclaredDatabaseNotListening(t *testing.T) {
 			s:    snap("", 3000),
 			want: 0,
 		},
+		{
+			name: "python postgres client declared, port idle",
+			rep:  project.Report{PythonDependencies: []string{"psycopg2"}},
+			s:    snap("", 3000),
+			want: 1,
+			txt:  "Python dependency files",
+		},
+		{
+			name: "python mysql client declared, port idle",
+			rep:  project.Report{PythonDependencies: []string{"pymysql"}},
+			s:    snap("", 3000),
+			want: 1,
+			txt:  "3306",
+		},
+		{
+			name: "python client and its listener",
+			rep:  project.Report{PythonDependencies: []string{"psycopg2"}},
+			s:    snap("", 5432),
+			want: 0,
+		},
+		{
+			name: "python project without a database client",
+			rep:  project.Report{PythonDependencies: []string{"flask", "requests"}},
+			s:    snap("", 3000),
+			want: 0,
+		},
+		{
+			// Both manifests naming a client for the same database is one
+			// idle port, not two findings.
+			name: "node and python clients for one database",
+			rep: project.Report{
+				Package:            &project.PackageManifest{Dependencies: []string{"pg"}},
+				PythonDependencies: []string{"psycopg2"},
+			},
+			s:    snap("", 3000),
+			want: 1,
+			txt:  "package.json",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
