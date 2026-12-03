@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"devdoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/project"
 )
 
 // toolNames flattens requiredTools to the names the report will show, which is

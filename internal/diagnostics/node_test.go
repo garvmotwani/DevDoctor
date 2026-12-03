@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"devdoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/project"
 )
 
 // pkgReport builds the evidence the Node.js rules read: a parsed manifest and

@@ -42,7 +42,15 @@ Tagged releases are built by CI (`.github/workflows/release.yml`): pushing a
 `arm64`, each with a `checksums.txt` beside it. Download one from the
 [releases page](https://github.com/garvmotwani/DevDoctor/releases), unpack it
 and put `devdoctor` on your `PATH`. The archive's binary reports the version it
-was released as.
+was released as. With Go 1.21+ installed, the same binary can be installed
+without downloading an archive:
+
+```bash
+go install github.com/garvmotwani/DevDoctor@latest
+```
+
+The module is named after its repository for exactly this reason, so the
+import path in `go.mod` and the install path are the same string.
 
 ## Quick start
 
@@ -101,6 +109,8 @@ to test.
 | —     | Required toolchain check (`TOOL-001`)    | done (tests included) |
 | —     | Declared package manager vs. lockfile (`DEP-003`) | done (tests included) |
 | —     | macOS port and process inspection        | done (tests included) |
+| —     | Git repository discovery above the scan  | done (tests included) |
+| —     | CI output and failure threshold (`--format github`, `--fail-on`) | done (tests included) |
 | —     | Tagged releases with prebuilt binaries   | done |
 
 ## Commands
@@ -126,6 +136,12 @@ go run . scan --json ./some-project
 
 # open the local browser dashboard (the printed URL uses a free port from 8080–8089)
 go run . serve ./some-project
+
+# one annotation per finding, for a pull request's checks view
+go run . --format github
+
+# fail on errors only, whatever the warnings say
+go run . --fail-on error
 ```
 
 `--json`, `--explain` and `--version` are accepted before or after `scan`.
@@ -141,6 +157,16 @@ written beside the rule in the source, so it is identical on every run and
 costs no network or model call; the dashboard shows the same text behind a
 `How this was decided` disclosure, and JSON always carries it as
 `explanation`, whether or not the flag was used.
+
+`--format` chooses the output form: `text` (the default), `json`, or
+`github`, which writes GitHub Actions workflow commands — one `::warning` or
+`::error` per finding with the rule ID in the title, plus a `::notice`
+summary — so a finding appears in a pull request's checks view instead of
+only in a log. It uploads nothing and runs nothing; `--json` is shorthand for
+`--format json`, and asking for two different formats at once is a usage
+error rather than a guess. `--fail-on` sets the lowest severity that still
+exits `1` (`info`, `warning`, the default, `error` or `none`), so a workflow
+can keep the report while deciding for itself what counts as a failure.
 
 ## Local dashboard
 
@@ -246,7 +272,7 @@ offline:
 | `GO-001`     | warning | the installed Go is older than the `go` directive in `go.mod`       |
 | `GO-002`     | info    | `.go` files at the top level but no `go.mod`                        |
 | `PY-001`     | info    | a Python dependency file exists but no virtual environment          |
-| `GIT-001`    | info    | project files exist but the directory is not a Git repository       |
+| `GIT-001`    | info    | project files exist but no Git repository contains the directory    |
 | `ENV-001`    | warning | an example env file exists but `.env` does not                      |
 | `ENV-002`    | warning | a variable declared in the example env file is missing from `.env`  |
 | `ENV-003`    | warning | a variable in `.env` is declared with an empty value                |
@@ -280,6 +306,18 @@ reads the same pair the other way round and lists names that `.env` sets but
 the example never mentions. That second direction is information rather than a
 warning because a forgotten setting and a machine-local override look identical
 from names alone. Every message names whichever file was actually read.
+
+Git is a repository property, not a directory property: scanning `apps/web`
+inside a checkout is still scanning a tracked tree. DevDoctor looks in each
+parent directory for the `.git` entry, reads the ignore files between that
+repository root and the scanned directory — the root's `.git/info/exclude`,
+then each `.gitignore` from the root down — and matches every pattern relative
+to the ignore file that declared it. A pattern without a separator matches a
+name at any depth, one with a separator is anchored where its file lives, and
+a pattern written for another directory cannot hide a file here. The project
+facts say where the repository root is when it is above the scanned
+directory, and anything DevDoctor cannot interpret is treated as not ignoring,
+so a blind spot never becomes a warning.
 
 ### Suppressing a rule
 
@@ -414,9 +452,11 @@ go test ./...
 ```
 
 Project and environment detection are tested against in-memory filesystems
-(`fstest.MapFS`), so tests never touch the real disk. The CLI layer is tested
-with temporary directories and a stubbed tool check, so it never runs version
-commands either.
+(`fstest.MapFS`), so tests never touch the real disk. The one exception is the
+walk up to a Git repository root, which has to read real parent directories:
+those tests build and remove a temporary repository instead. The CLI layer is
+tested with temporary directories and a stubbed tool check, so it never runs
+version commands either.
 
 ## Continuous integration
 
@@ -443,13 +483,16 @@ found, not just whether it ran:
 
 | Code | Meaning                                                                 |
 | ---- | ----------------------------------------------------------------------- |
-| 0    | Scan completed with no warnings and no errors                           |
-| 1    | Scan completed, but at least one warning or error was reported          |
+| 0    | Scan completed, nothing at or above the `--fail-on` level was reported  |
+| 1    | Scan completed, something at or above `--fail-on` was reported          |
 | 2    | Invalid usage, invalid path, or the scan/runtime itself failed          |
 
 Informational diagnostics (for example `GIT-001`, a note that the directory is
 not a Git repository) are shown but do not count as problems, so a run that
-reports only information still exits `0`.
+reports only information still exits `0`. That default is the `--fail-on
+warning` level: `--fail-on error` ignores warnings as well, `--fail-on info`
+counts notes too, and `--fail-on none` always exits `0` for a scan that ran,
+which lets a workflow report findings without failing the build.
 
 ```bash
 go run . scan ./some-project

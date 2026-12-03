@@ -3,7 +3,7 @@ package diagnostics
 import (
 	"fmt"
 
-	"devdoctor/internal/tools"
+	"github.com/garvmotwani/DevDoctor/internal/tools"
 )
 
 // ToolRule is the toolchain counterpart of Rule: a pure function of the

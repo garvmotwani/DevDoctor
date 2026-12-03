@@ -13,11 +13,11 @@ import (
 	"os"
 	"time"
 
-	"devdoctor/internal/diagnostics"
-	"devdoctor/internal/process"
-	"devdoctor/internal/project"
-	"devdoctor/internal/system"
-	"devdoctor/internal/tools"
+	"github.com/garvmotwani/DevDoctor/internal/diagnostics"
+	"github.com/garvmotwani/DevDoctor/internal/process"
+	"github.com/garvmotwani/DevDoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/system"
+	"github.com/garvmotwani/DevDoctor/internal/tools"
 )
 
 // Version is the single source of truth for the reported version, used by the
@@ -112,16 +112,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitFailure
 	}
 
-	if opts.json {
+	switch opts.format {
+	case formatGitHub:
+		renderGitHub(stdout, res)
+	case formatJSON:
 		if err := renderJSON(stdout, res); err != nil {
 			fmt.Fprintf(stderr, "devdoctor: could not write JSON: %v\n", err)
 			return exitFailure
 		}
-	} else {
+	default:
 		renderHumanWith(stdout, res, opts.explain)
 	}
 
-	return exitCodeFor(res.Diagnostics)
+	return exitCodeFor(res.Diagnostics, opts.failOn)
 }
 
 // installedVersion returns the version reported by one tool check, or "" when

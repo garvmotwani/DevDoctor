@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"devdoctor/internal/process"
-	"devdoctor/internal/tools"
+	"github.com/garvmotwani/DevDoctor/internal/process"
+	"github.com/garvmotwani/DevDoctor/internal/tools"
 )
 
 // stubTools keeps tests hermetic: no version commands are executed.
@@ -36,12 +36,23 @@ func TestParseArgs(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "no arguments scans here", args: nil, want: options{}},
-		{name: "json only", args: []string{"--json"}, want: options{json: true}},
-		{name: "single dash json", args: []string{"-json"}, want: options{json: true}},
+		{name: "json only", args: []string{"--json"}, want: options{format: formatJSON}},
+		{name: "single dash json", args: []string{"-json"}, want: options{format: formatJSON}},
+		{name: "format json", args: []string{"--format", "json"}, want: options{format: formatJSON}},
+		{name: "format github as one argument", args: []string{"--format=github"}, want: options{format: formatGitHub}},
+		{name: "format text", args: []string{"--format=text"}, want: options{format: formatText}},
+		{name: "fail-on error", args: []string{"--fail-on", "error"}, want: options{failOn: failOnError}},
+		{name: "fail-on none as one argument", args: []string{"--fail-on=none"}, want: options{failOn: failOnNone}},
+		{name: "unknown format", args: []string{"--format", "yaml"}, wantErr: true},
+		{name: "conflicting formats", args: []string{"--json", "--format=github"}, wantErr: true},
+		{name: "unknown fail-on", args: []string{"--fail-on=never"}, wantErr: true},
+		{name: "format without a value", args: []string{"--format"}, wantErr: true},
+		{name: "format serve is rejected", args: []string{"serve", "--format=json"}, wantErr: true},
+		{name: "fail-on serve is rejected", args: []string{"serve", "--fail-on=none"}, wantErr: true},
 		{name: "scan alone", args: []string{"scan"}, want: options{}},
 		{name: "scan with directory", args: []string{"scan", "./some-project"}, want: options{dir: "./some-project"}},
-		{name: "scan with flag before dir", args: []string{"scan", "--json", "./p"}, want: options{json: true, dir: "./p"}},
-		{name: "flag before subcommand", args: []string{"--json", "scan", "./p"}, want: options{json: true, dir: "./p"}},
+		{name: "scan with flag before dir", args: []string{"scan", "--json", "./p"}, want: options{format: formatJSON, dir: "./p"}},
+		{name: "flag before subcommand", args: []string{"--json", "scan", "./p"}, want: options{format: formatJSON, dir: "./p"}},
 		{name: "serve with directory", args: []string{"serve", "./p"}, want: options{serve: true, dir: "./p"}},
 		{name: "help long", args: []string{"--help"}, want: options{help: true}},
 		{name: "help short", args: []string{"-h"}, want: options{help: true}},

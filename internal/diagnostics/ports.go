@@ -3,7 +3,7 @@ package diagnostics
 import (
 	"fmt"
 
-	"devdoctor/internal/process"
+	"github.com/garvmotwani/DevDoctor/internal/process"
 )
 
 // PortRule is the process counterpart of Rule: a pure function of what

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"devdoctor/internal/diagnostics"
-	"devdoctor/internal/system"
+	"github.com/garvmotwani/DevDoctor/internal/diagnostics"
+	"github.com/garvmotwani/DevDoctor/internal/system"
 )
 
 // serveDashboard hosts the DevDoctor dashboard on the first available

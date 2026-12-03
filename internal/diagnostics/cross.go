@@ -3,8 +3,8 @@ package diagnostics
 import (
 	"fmt"
 
-	"devdoctor/internal/process"
-	"devdoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/process"
+	"github.com/garvmotwani/DevDoctor/internal/project"
 )
 
 // CrossRule is a diagnostic that needs both halves of a scan: what the project

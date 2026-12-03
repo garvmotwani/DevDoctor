@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"devdoctor/internal/env"
-	"devdoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/env"
+	"github.com/garvmotwani/DevDoctor/internal/project"
 )
 
 // report builds a Report carrying only the evidence rules read.
@@ -532,8 +532,8 @@ func TestMissingEnvFileAcceptsSampleNames(t *testing.T) {
 func TestEnvFileNotIgnored(t *testing.T) {
 	repo := func(patterns ...string) project.Report {
 		return project.Report{
-			Present:        map[string]bool{".env": true, ".git": true, ".gitignore": true},
-			IgnorePatterns: patterns,
+			Present:     map[string]bool{".env": true, ".git": true, ".gitignore": true},
+			IgnoreRules: ignoreRules(patterns),
 		}
 	}
 	cases := []struct {
@@ -578,7 +578,17 @@ func gitRepo(present []string, patterns ...string) project.Report {
 	for _, p := range present {
 		m[p] = true
 	}
-	return project.Report{Present: m, IgnorePatterns: patterns}
+	return project.Report{Present: m, IgnoreRules: ignoreRules(patterns)}
+}
+
+// ignoreRules wraps plain patterns as rules from the scanned directory, which
+// is what a fixture written from the project root means.
+func ignoreRules(patterns []string) []project.IgnoreRule {
+	rules := make([]project.IgnoreRule, 0, len(patterns))
+	for _, pattern := range patterns {
+		rules = append(rules, project.IgnoreRule{Pattern: pattern})
+	}
+	return rules
 }
 
 func TestSecExampleCredentials(t *testing.T) {

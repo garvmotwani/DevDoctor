@@ -6,9 +6,9 @@ import (
 	"io"
 	"strings"
 
-	"devdoctor/internal/diagnostics"
-	"devdoctor/internal/project"
-	"devdoctor/internal/tools"
+	"github.com/garvmotwani/DevDoctor/internal/diagnostics"
+	"github.com/garvmotwani/DevDoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/tools"
 )
 
 // renderHuman writes the default text report. The layout is unchanged
@@ -272,12 +272,72 @@ func summarize(diags []diagnostics.Diagnostic) jsonSummary {
 	return s
 }
 
-// exitCodeFor maps the summary onto the documented exit codes.
-// Informational notes alone are not problems, so they still exit 0.
-func exitCodeFor(diags []diagnostics.Diagnostic) int {
+// exitCodeFor maps the summary and the requested --fail-on level onto the
+// documented exit codes. Informational notes alone are not problems, so the
+// default still exits 0 for a project whose only findings are notes.
+func exitCodeFor(diags []diagnostics.Diagnostic, failOn string) int {
 	s := summarize(diags)
-	if s.Warnings+s.Errors > 0 {
-		return exitProblems
+	switch failOn {
+	case failOnNone:
+		return exitOK
+	case failOnError:
+		if s.Errors > 0 {
+			return exitProblems
+		}
+	case failOnInfo:
+		if s.Info+s.Warnings+s.Errors > 0 {
+			return exitProblems
+		}
+	default: // failOnWarning, and the default when the flag was not used
+		if s.Warnings+s.Errors > 0 {
+			return exitProblems
+		}
 	}
 	return exitOK
+}
+
+// renderGitHub writes GitHub Actions workflow commands instead of a report
+// for a person. Each diagnostic becomes an annotation in the pull request's
+// checks view, where the finding is attached to the change that caused it
+// instead of scrolling past in a log. The commands render text only:
+// `::error` does not fail a step by itself, and DevDoctor still never runs
+// a suggested fix.
+func renderGitHub(w io.Writer, res result) {
+	for _, d := range res.Diagnostics {
+		command := "notice"
+		switch d.Severity {
+		case diagnostics.SeverityError:
+			command = "error"
+		case diagnostics.SeverityWarning:
+			command = "warning"
+		}
+		fmt.Fprintf(w, "::%s title=%s::%s\n",
+			command,
+			githubEscape(d.ID+": "+d.Title),
+			githubEscape(d.Description+" Evidence: "+d.Evidence))
+	}
+	summary := summarize(res.Diagnostics)
+	fmt.Fprintf(w, "::notice title=DevDoctor::%s\n", githubEscape(annotationSummary(summary)))
+	if len(res.Suppressed) > 0 {
+		// The annotations skip suppressed findings, so say so rather than
+		// letting the checks view look cleaner than the evidence allows.
+		fmt.Fprintf(w, "::notice title=DevDoctor::%s\n", githubEscape(
+			"Suppressed by "+project.SuppressionFile+": "+strings.Join(res.Suppressed, ", ")+"."))
+	}
+}
+
+// annotationSummary is the one summary line the checks view shows.
+func annotationSummary(s jsonSummary) string {
+	line := healthSummary(s) + "."
+	if s.Info > 0 {
+		line += " " + infoNote(s.Info) + "."
+	}
+	return line
+}
+
+// githubEscape encodes the three characters GitHub treats specially inside a
+// workflow command. A raw newline would end the command and turn project text
+// into an instruction of its own, which is exactly why every one is escaped.
+func githubEscape(s string) string {
+	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(s)
 }

@@ -298,8 +298,12 @@ func TestScanReadsGitIgnorePatterns(t *testing.T) {
 		"fakeDir/.gitignore":  "# local only\n\nnode_modules\n.env.local\n",
 		"fakeDir/.env":        "TOKEN=abc123\n",
 	})
-	if got := strings.Join(rep.IgnorePatterns, ","); got != "node_modules,.env.local" {
-		t.Errorf("IgnorePatterns = %q, want comments and blank lines dropped", got)
+	var patterns []string
+	for _, rule := range rep.IgnoreRules {
+		patterns = append(patterns, rule.Pattern)
+	}
+	if got := strings.Join(patterns, ","); got != "node_modules,.env.local" {
+		t.Errorf("IgnoreRules patterns = %q, want comments and blank lines dropped", got)
 	}
 	if !rep.Present[".gitignore"] {
 		t.Error("expected .gitignore to be recorded as present")

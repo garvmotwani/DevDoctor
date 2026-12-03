@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"devdoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/project"
 )
 
 // goReport builds a report carrying only the evidence the Go rules read.

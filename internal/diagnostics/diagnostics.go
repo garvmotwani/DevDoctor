@@ -14,7 +14,7 @@ package diagnostics
 import (
 	"fmt"
 
-	"devdoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/project"
 )
 
 // Severity ranks how serious a diagnostic is. The constants are

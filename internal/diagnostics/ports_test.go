@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"devdoctor/internal/process"
+	"github.com/garvmotwani/DevDoctor/internal/process"
 )
 
 func runPortRules(s process.Snapshot) []Diagnostic {

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"devdoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/project"
 )
 
 // DefaultRules returns the current rule set, in display order.
@@ -183,11 +183,12 @@ func missingGitRepository(rep project.Report) []Diagnostic {
 	return []Diagnostic{{
 		ID: "GIT-001",
 		Explanation: "Only strong project markers count: a manifest or a Docker file. " +
-			"A lone .env or .gitignore is ignored as evidence, because scratch directories contain those too.",
+			"A lone .env or .gitignore is ignored as evidence, because scratch directories contain those too. " +
+			"The repository root is looked for in every parent directory as well, so a subdirectory of a checkout never reaches this rule.",
 		Severity:     SeverityInfo,
 		Title:        "No Git repository detected",
-		Description:  "This directory contains project files, but no .git directory was found, so changes here are not under version control.",
-		Evidence:     fmt.Sprintf("%s found; .git does not exist.", strings.Join(files, ", ")),
+		Description:  "This directory contains project files, but no .git directory was found in it or in any parent directory, so changes here are not under version control.",
+		Evidence:     fmt.Sprintf("%s found; no .git entry exists here or above.", strings.Join(files, ", ")),
 		SuggestedFix: "git init",
 	}}
 }

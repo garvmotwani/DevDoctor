@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"devdoctor/internal/process"
-	"devdoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/process"
+	"github.com/garvmotwani/DevDoctor/internal/project"
 )
 
 // depReport builds a project report that declares exactly these dependencies.

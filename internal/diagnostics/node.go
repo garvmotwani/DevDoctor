@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"devdoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/project"
 )
 
 // The Node.js rules below read evidence that the scanner already collected:

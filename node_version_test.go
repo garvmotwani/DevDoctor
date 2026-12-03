@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"devdoctor/internal/tools"
+	"github.com/garvmotwani/DevDoctor/internal/tools"
 )
 
 // TestInstalledNodeVersion covers the boundary between tool evidence and the

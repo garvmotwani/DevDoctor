@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"devdoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/project"
 )
 
 // The go directive in go.mod names a language version ("go 1.22"), not a

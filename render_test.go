@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"devdoctor/internal/diagnostics"
-	"devdoctor/internal/process"
-	"devdoctor/internal/project"
-	"devdoctor/internal/system"
-	"devdoctor/internal/tools"
+	"github.com/garvmotwani/DevDoctor/internal/diagnostics"
+	"github.com/garvmotwani/DevDoctor/internal/process"
+	"github.com/garvmotwani/DevDoctor/internal/project"
+	"github.com/garvmotwani/DevDoctor/internal/system"
+	"github.com/garvmotwani/DevDoctor/internal/tools"
 )
 
 func sampleResult() result {

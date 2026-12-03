@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"devdoctor/internal/tools"
+	"github.com/garvmotwani/DevDoctor/internal/tools"
 )
 
 func TestDashboardListenerUsesLoopback(t *testing.T) {

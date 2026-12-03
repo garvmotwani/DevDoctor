@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"devdoctor/internal/tools"
+	"github.com/garvmotwani/DevDoctor/internal/tools"
 )
 
 // toolResult is one check outcome, shaped the way the tool checker reports it.

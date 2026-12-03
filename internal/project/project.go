@@ -20,10 +20,11 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 
-	"devdoctor/internal/env"
+	"github.com/garvmotwani/DevDoctor/internal/env"
 )
 
 // Fact is one thing we believe about the project, with optional detail.
@@ -92,11 +93,19 @@ type Report struct {
 	// would only widen what a report can carry.
 	PythonDependencies []string
 
-	// IgnorePatterns is the pattern text of the project's Git ignore files,
-	// in the order Git applies it: .git/info/exclude first, then .gitignore.
+	// RepoPrefix is the slash-separated path from the Git repository root
+	// to the scanned directory. It is "" when the scanned directory is the
+	// repository root itself, and also when no repository was found. No rule
+	// reads it: Ignores uses it to ask the question relative to the ignore
+	// files that actually govern the path.
+	RepoPrefix string
+
+	// IgnoreRules is every pattern from the project's Git ignore files, in
+	// the order Git applies them: the repository root's info/exclude first,
+	// then each .gitignore from that root down to the scanned directory.
 	// Only pattern lines are kept, and they are never printed: the question
 	// a rule asks is "is this path ignored?", not "what is in .gitignore".
-	IgnorePatterns []string
+	IgnoreRules []IgnoreRule
 
 	// IgnoreIncomplete is true when an ignore file exists but could not be
 	// read. A rule must then stay silent rather than claim a path is
@@ -104,34 +113,96 @@ type Report struct {
 	IgnoreIncomplete bool
 }
 
-// Ignores reports whether the project's Git ignore files ignore name, a
-// path relative to the project root. Only the pattern shapes needed to
-// answer that question are evaluated. Anything not understood is treated as
-// "does not ignore", and a negation that matches is honoured, so a later
-// `!.env` always cancels an earlier `.env`.
+// IgnoreRule is one pattern and the ignore file that declared it. Prefix is
+// that file's directory relative to the repository root, so it is "" for the
+// root's own .gitignore and .git/info/exclude.
+type IgnoreRule struct {
+	Pattern string
+	Prefix  string
+}
+
+// Ignores reports whether the project's Git ignore files ignore name, a path
+// relative to the scanned directory. Only the pattern shapes needed to answer
+// that question are evaluated. Anything not understood is treated as "does not
+// ignore", and a negation that matches is honoured, so a later `!.env` always
+// cancels an earlier `.env`.
 func (r Report) Ignores(name string) bool {
+	full := name
+	if r.RepoPrefix != "" {
+		full = r.RepoPrefix + "/" + name
+	}
 	ignored := false
-	for _, pattern := range r.IgnorePatterns {
-		negate := strings.HasPrefix(pattern, "!")
-		pattern = strings.TrimPrefix(pattern, "!")
-		// A leading **/ matches at any depth, including the root itself.
-		pattern = strings.TrimPrefix(pattern, "**/")
-		// A leading slash only anchors the pattern at the root, which is
-		// where the paths this tool asks about live.
-		pattern = strings.TrimPrefix(pattern, "/")
-		// Directory-only patterns cannot match a file.
-		if pattern == "" || strings.HasSuffix(pattern, "/") {
+	for _, rule := range r.IgnoreRules {
+		rel, applies := underPrefix(rule.Prefix, full)
+		if !applies {
 			continue
 		}
-		matched, err := path.Match(pattern, name)
-		if err != nil {
-			continue // malformed pattern: no opinion is safer than a guess
-		}
-		if matched {
+		negate := strings.HasPrefix(rule.Pattern, "!")
+		pattern := strings.TrimPrefix(rule.Pattern, "!")
+		if matchesIgnore(pattern, rel) {
 			ignored = !negate
 		}
 	}
 	return ignored
+}
+
+// underPrefix returns full relative to prefix, and whether full is below
+// prefix at all. An ignore file only governs paths under its own directory:
+// a pattern from somewhere else cannot match, and applying it anyway would
+// hide a file Git would still publish.
+func underPrefix(prefix, full string) (string, bool) {
+	if prefix == "" {
+		return full, true
+	}
+	rel, ok := strings.CutPrefix(full, prefix+"/")
+	return rel, ok
+}
+
+// matchesIgnore evaluates one Git ignore pattern against a path relative to
+// the ignore file's own directory. A pattern without a separator matches a
+// name at any depth, `**/` matches at any depth explicitly, and a pattern
+// with a separator is anchored where its ignore file lives. Directory-only
+// patterns and malformed patterns are treated as not matching: this tool
+// only asks about files, and a guess is worse than no opinion.
+func matchesIgnore(pattern, rel string) bool {
+	anyDepth := strings.HasPrefix(pattern, "**/")
+	switch {
+	case anyDepth:
+		pattern = strings.TrimPrefix(pattern, "**/")
+	case strings.HasPrefix(pattern, "/"):
+		pattern = strings.TrimPrefix(pattern, "/")
+	case !strings.Contains(pattern, "/"):
+		// No separator: the pattern matches a name at any depth.
+		return matchPattern(pattern, rel[strings.LastIndexByte(rel, '/')+1:])
+	}
+	if pattern == "" || strings.HasSuffix(pattern, "/") {
+		return false
+	}
+	if anyDepth {
+		return matchAtAnyDepth(pattern, rel)
+	}
+	return matchPattern(pattern, rel)
+}
+
+// matchPattern is path.Match with a malformed pattern treated as no match: a
+// pattern this tool cannot read must never become a claim about a path.
+func matchPattern(pattern, rel string) bool {
+	matched, err := path.Match(pattern, rel)
+	return err == nil && matched
+}
+
+// matchAtAnyDepth matches pattern against rel and against every path below
+// one of its leading directories, which is what a `**/` prefix means in Git.
+func matchAtAnyDepth(pattern, rel string) bool {
+	if matchPattern(pattern, rel) {
+		return true
+	}
+	for i := 0; i < len(rel); i++ {
+		if rel[i] == '/' && matchPattern(pattern, rel[i+1:]) {
+			return true
+		}
+	}
+	return false
 }
 
 // GoModule is the small part of go.mod worth keeping: the module path and the
@@ -302,8 +373,14 @@ var markers = []marker{
 	{relPath: "venv", label: "venv"},
 }
 
-// Scan inspects the given filesystem path. It is the disk adapter:
+// ScanPath inspects the given filesystem path. It is the disk adapter:
 // everything interesting happens in scanFS.
+//
+// Git is a repository property, not a directory property: scanning
+// `apps/web` inside a checkout is still scanning a tracked tree. The
+// repository root is found by walking up from dir, and the ignore files
+// above dir are read so a rule asks the same question `git check-ignore`
+// would for the same path.
 func ScanPath(dir string) (Report, error) {
 	// os.DirFS takes an OS-form directory path and exposes it as an
 	// fs.FS whose internal paths are relative to that directory.
@@ -313,6 +390,44 @@ func ScanPath(dir string) (Report, error) {
 		return rep, err
 	}
 	rep.Root = dir
+
+	root, ok := gitRoot(dir)
+	if !ok {
+		return rep, nil
+	}
+	prefix, err := filepath.Rel(root, dir)
+	if err != nil {
+		return rep, fmt.Errorf("locate %q inside %q: %w", dir, root, err)
+	}
+	prefix = filepath.ToSlash(prefix)
+	if prefix == "." {
+		// dir is the repository root: scanFS already read .git,
+		// info/exclude and .gitignore there.
+		return rep, nil
+	}
+
+	// Everything below is evidence the scanned directory cannot see on its
+	// own, because the .git entry and the ignore files live above it.
+	if rep.Present == nil {
+		rep.Present = map[string]bool{}
+	}
+	rep.Present[".git"] = true
+	rep.RepoPrefix = prefix
+	rep.Facts = append(rep.Facts, Fact{
+		Label:  "Git repository",
+		Detail: fmt.Sprintf("root is %d level(s) above", len(strings.Split(prefix, "/"))),
+	})
+
+	rules, incomplete, err := inheritedIgnoreRules(root, dir)
+	if err != nil {
+		return rep, err
+	}
+	// Rules from above come first: Git applies the closest ignore file
+	// last, so a later negation can still cancel an earlier pattern.
+	rep.IgnoreRules = append(rules, rep.IgnoreRules...)
+	if incomplete {
+		rep.IgnoreIncomplete = true
+	}
 	return rep, nil
 }
 
@@ -406,7 +521,7 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 	// published by an ordinary commit, so the rules need to know whether the
 	// project's ignore files cover it. Only pattern lines are read, never the
 	// contents of any file they mention.
-	var ignorePatterns []string
+	var ignoreRules []IgnoreRule
 	ignoreIncomplete := false
 	if present[".git"] {
 		// .git is a directory in a normal checkout and a file in a
@@ -417,7 +532,7 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 			case readErr != nil:
 				ignoreIncomplete = true
 			case ok:
-				ignorePatterns = append(ignorePatterns, patterns...)
+				ignoreRules = appendRules(ignoreRules, patterns, "")
 			}
 		}
 	}
@@ -427,7 +542,7 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 	}
 	if hasGitignore {
 		present[".gitignore"] = true
-		ignorePatterns = append(ignorePatterns, patterns...)
+		ignoreRules = appendRules(ignoreRules, patterns, "")
 	}
 
 	// Environment files are parsed here, in the evidence stage, so rules
@@ -557,7 +672,7 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 		GoFiles:            goFiles,
 		KeyFiles:           keyFiles,
 		Suppressed:         suppressed,
-		IgnorePatterns:     ignorePatterns,
+		IgnoreRules:        ignoreRules,
 		IgnoreIncomplete:   ignoreIncomplete,
 		Facts:              facts,
 	}, nil

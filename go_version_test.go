@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"devdoctor/internal/tools"
+	"github.com/garvmotwani/DevDoctor/internal/tools"
 )
 
 // TestInstalledGoVersion is the Go half of the tool-evidence boundary: a rule
