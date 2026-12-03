@@ -50,7 +50,10 @@ func TestParseArgs(t *testing.T) {
 		{name: "unknown command with json", args: []string{"--json", "doctor"}, wantErr: true},
 		{name: "too many arguments", args: []string{"scan", "a", "b"}, wantErr: true},
 		{name: "unknown flag", args: []string{"--verbose"}, wantErr: true},
+		{name: "explain flag", args: []string{"--explain"}, want: options{explain: true}},
+		{name: "explain with scan and dir", args: []string{"scan", "--explain", "./p"}, want: options{explain: true, dir: "./p"}},
 		{name: "json serve is rejected", args: []string{"serve", "--json"}, wantErr: true},
+		{name: "explain serve is rejected", args: []string{"serve", "--explain"}, wantErr: true},
 		{name: "bare dash", args: []string{"-"}, wantErr: true},
 	}
 
@@ -210,10 +213,43 @@ func TestRunHelp(t *testing.T) {
 	if code := run([]string{"--help"}, &stdout, &stderr); code != exitOK {
 		t.Errorf("--help exit code = %d, want %d", code, exitOK)
 	}
-	for _, want := range []string{"Usage:", "devdoctor scan", "--json", "Exit codes:"} {
+	for _, want := range []string{"Usage:", "devdoctor scan", "--json", "--explain", "Exit codes:"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("help output missing %q:\n%s", want, stdout.String())
 		}
+	}
+}
+
+// TestRunExplainAddsRuleReasoning covers the flag's whole effect: the same
+// report, plus each rule's own account of how it decided.
+func TestRunExplainAddsRuleReasoning(t *testing.T) {
+	stubTools(t)
+	stubPorts(t)
+	dir := writeFixture(t, map[string]string{"requirements.txt": "flask\n"})
+
+	var plain bytes.Buffer
+	if code := run([]string{"scan", dir}, &plain, &bytes.Buffer{}); code != exitOK {
+		t.Fatalf("plain scan exit code = %d", code)
+	}
+	if strings.Contains(plain.String(), "How this was decided:") {
+		t.Errorf("the default report should stay short:\n%s", plain.String())
+	}
+
+	var explained bytes.Buffer
+	if code := run([]string{"scan", "--explain", dir}, &explained, &bytes.Buffer{}); code != exitOK {
+		t.Fatalf("explained scan exit code = %d", code)
+	}
+	out := explained.String()
+	if !strings.Contains(out, "How this was decided:") {
+		t.Errorf("--explain should label the explanation:\n%s", out)
+	}
+	if !strings.Contains(out, "looks for the directory names .venv and venv") {
+		t.Errorf("--explain should print the rule's explanation:\n%s", out)
+	}
+	// This fixture fires PY-001 and GIT-001; the flag is a property of the
+	// report, not of the exit code, so every diagnostic explains itself.
+	if got := strings.Count(out, "How this was decided:"); got != 2 {
+		t.Errorf("explanation blocks = %d, want 2 (PY-001 and GIT-001):\n%s", got, out)
 	}
 }
 

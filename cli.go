@@ -11,10 +11,11 @@ import (
 
 // options is the parsed command line.
 type options struct {
-	json  bool   // machine-readable output instead of text
-	help  bool   // print usage and stop
-	serve bool   // host the local browser dashboard
-	dir   string // directory to scan; "" means the current directory
+	json    bool   // machine-readable output instead of text
+	explain bool   // include each rule's explanation in the text report
+	help    bool   // print usage and stop
+	serve   bool   // host the local browser dashboard
+	dir     string // directory to scan; "" means the current directory
 }
 
 // usageText is shown for --help and appended to every usage error.
@@ -26,8 +27,9 @@ Usage:
   devdoctor serve [directory]             host a local browser dashboard
 
 Flags:
-  --json    print one JSON document instead of text
-  --help    show this message
+  --json     print one JSON document instead of text
+  --explain  add how each rule decided, and what it did not inspect
+  --help     show this message
 
 Dashboard:
   The serve command listens only on the first available address from
@@ -54,6 +56,8 @@ func parseArgs(args []string) (options, error) {
 		switch {
 		case arg == "--json" || arg == "-json":
 			opts.json = true
+		case arg == "--explain" || arg == "-explain":
+			opts.explain = true
 		case arg == "--help" || arg == "-h" || arg == "help":
 			opts.help = true
 		case strings.HasPrefix(arg, "-"):
@@ -78,6 +82,11 @@ func parseArgs(args []string) (options, error) {
 	if positional[0] == "serve" {
 		if opts.json {
 			return options{}, errors.New("--json cannot be used with the serve command")
+		}
+		if opts.explain {
+			// The dashboard already reveals the same text per diagnostic,
+			// so accepting the flag here would silently do nothing.
+			return options{}, errors.New("--explain cannot be used with the serve command")
 		}
 		opts.serve = true
 	}

@@ -13,6 +13,14 @@ import (
 // from earlier phases on purpose: this is still the output a person
 // reads when they just type `devdoctor`.
 func renderHuman(w io.Writer, res result) {
+	renderHumanWith(w, res, false)
+}
+
+// renderHumanWith draws the same report, optionally with each rule's own
+// explanation of how it decided. `--explain` is the only caller that asks for
+// it: the default report stays short, and the dashboard reveals the same text
+// on demand.
+func renderHumanWith(w io.Writer, res result, explain bool) {
 	fmt.Fprintf(w, "DevDoctor v%s\n", Version)
 
 	fmt.Fprintln(w)
@@ -65,6 +73,12 @@ func renderHuman(w io.Writer, res result) {
 		fmt.Fprintf(w, "    %s\n", d.Description)
 		fmt.Fprintln(w)
 		fmt.Fprintf(w, "    Evidence: %s\n", d.Evidence)
+		if explain && d.Explanation != "" {
+			fmt.Fprintln(w)
+			fmt.Fprintln(w, "    How this was decided:")
+			fmt.Fprintln(w)
+			fmt.Fprintf(w, "    %s\n", d.Explanation)
+		}
 		if d.SuggestedFix != "" {
 			fmt.Fprintln(w)
 			fmt.Fprintln(w, "    Suggested fix:")
@@ -151,6 +165,7 @@ type jsonDiagnostic struct {
 	Severity     string `json:"severity"`
 	Title        string `json:"title"`
 	Description  string `json:"description"`
+	Explanation  string `json:"explanation"`
 	Evidence     string `json:"evidence"`
 	SuggestedFix string `json:"suggestedFix"`
 }
@@ -201,6 +216,7 @@ func renderJSON(w io.Writer, res result) error {
 			Severity:     d.Severity.String(),
 			Title:        d.Title,
 			Description:  d.Description,
+			Explanation:  d.Explanation,
 			Evidence:     d.Evidence,
 			SuggestedFix: d.SuggestedFix,
 		})

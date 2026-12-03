@@ -52,6 +52,11 @@ func wantOne(t *testing.T, got []Diagnostic, id string, sev Severity, fix string
 	if d.Title == "" || d.Description == "" || d.Evidence == "" {
 		t.Errorf("diagnostic has empty text fields: %+v", d)
 	}
+	// Every rule must be able to say how it decided, so --explain and the
+	// dashboard's disclosure never show an empty box.
+	if d.Explanation == "" {
+		t.Errorf("%s has no Explanation", d.ID)
+	}
 }
 
 func wantNone(t *testing.T, got []Diagnostic) {

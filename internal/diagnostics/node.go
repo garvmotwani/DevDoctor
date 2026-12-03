@@ -36,7 +36,9 @@ func unsupportedNodeRange(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:       "NODE-002",
+		ID: "NODE-002",
+		Explanation: "engines.node is read as text and matched against the documented shapes. " +
+			"Anything with ||, wildcards, tags or hyphen ranges fails to parse, and a value that fails to parse produces no claim in either direction.",
 		Severity: SeverityInfo,
 		Title:    "Node.js engine requirement format not evaluated",
 		Description: "package.json declares an engines.node range that DevDoctor does not evaluate, " +
@@ -69,7 +71,9 @@ func nodeVersionMismatch(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:       "NODE-001",
+		ID: "NODE-001",
+		Explanation: "The rule compares the declared range with the version the tool check read from node --version, using numbers only and ignoring prerelease suffixes. " +
+			"It stays silent when Node is absent, its version is unreadable, or the range is a shape it does not evaluate, so a warning always rests on two known values.",
 		Severity: SeverityWarning,
 		Title:    "Installed Node.js does not match package.json",
 		Description: fmt.Sprintf("package.json requires Node.js %s, but the installed Node.js is %s. "+
@@ -94,7 +98,9 @@ func missingRunnableScripts(rep project.Report) []Diagnostic {
 			strings.Join(names, ", "))
 	}
 	return []Diagnostic{{
-		ID:       "SCRIPT-001",
+		ID: "SCRIPT-001",
+		Explanation: "Script names are read from package.json; command bodies are not. " +
+			"The rule checks only the conventional names dev, start, build and test, so a project started by some other script name looks bare to it.",
 		Severity: SeverityWarning,
 		Title:    "No common runnable scripts in package.json",
 		Description: "DevDoctor found none of the dev, start, build or test scripts. " +
@@ -114,7 +120,9 @@ func buildWithoutTest(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:       "SCRIPT-002",
+		ID: "SCRIPT-002",
+		Explanation: "Both facts come from script names alone. " +
+			"A test suite living in CI, a separate workspace or another runner is invisible to this check, which is why it is information and names no framework.",
 		Severity: SeverityInfo,
 		Title:    "Build script without a test script",
 		Description: "package.json declares a build script but no test script. " +

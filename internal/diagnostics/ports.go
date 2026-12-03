@@ -45,7 +45,9 @@ func portOccupied(s process.Snapshot) []Diagnostic {
 	out := make([]Diagnostic, 0, len(s.Ports))
 	for _, l := range s.Ports {
 		out = append(out, Diagnostic{
-			ID:          "PORT-001",
+			ID: "PORT-001",
+			Explanation: "The port list is the fixed set of development ports DevDoctor checks, and a listener is reported from the socket table alone. " +
+				"Whether the process is yours, wanted, or safe to stop is not known and is never inferred, which is why the finding carries no fix.",
 			Severity:    SeverityInfo,
 			Title:       fmt.Sprintf("Port %d is in use", l.Port),
 			Description: "A program is already listening on this development port. If a server you start tries to use the same port, binding will fail or the server will choose a different one. DevDoctor only reports this; it never stops a process.",
@@ -83,7 +85,9 @@ func portInspectionLimited(s process.Snapshot) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:           "PROC-001",
+		ID: "PROC-001",
+		Explanation: "This diagnostic comes from the inspector itself: an unsupported platform or a permission boundary meant no socket data was available. " +
+			"It exists so that an empty port list is never mistaken for a machine with nothing listening.",
 		Severity:     SeverityInfo,
 		Title:        "Process information is limited",
 		Description:  s.Note + " DevDoctor reports what it can read and treats the rest as a known limitation rather than a fault.",

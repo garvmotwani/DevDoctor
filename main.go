@@ -102,7 +102,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return exitFailure
 		}
 	} else {
-		renderHuman(stdout, res)
+		renderHumanWith(stdout, res, opts.explain)
 	}
 
 	return exitCodeFor(res.Diagnostics)

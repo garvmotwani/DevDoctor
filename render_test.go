@@ -56,6 +56,7 @@ func sampleResult() result {
 				Severity:     diagnostics.SeverityWarning,
 				Title:        "Node dependencies may not be installed",
 				Description:  "node_modules is missing",
+				Explanation:  "the rule compared two names",
 				Evidence:     "package.json exists; node_modules does not exist.",
 				SuggestedFix: "npm install",
 			},
@@ -152,6 +153,7 @@ func TestRenderJSONShape(t *testing.T) {
 		"severity":     "warning",
 		"title":        "Node dependencies may not be installed",
 		"description":  "node_modules is missing",
+		"explanation":  "the rule compared two names",
 		"evidence":     "package.json exists; node_modules does not exist.",
 		"suggestedFix": "npm install",
 	} {
@@ -304,6 +306,29 @@ func TestRenderHumanKeepsTextLayout(t *testing.T) {
 	// Tool paths are machine detail and never appear in the text report.
 	if strings.Contains(out, "secret-user") {
 		t.Errorf("human output must not contain tool paths:\n%s", out)
+	}
+}
+
+// TestRenderHumanExplainFlag checks the opt-in half of the CLI: the default
+// report is unchanged, and --explain adds the rule's account of itself.
+func TestRenderHumanExplainFlag(t *testing.T) {
+	var plain bytes.Buffer
+	renderHuman(&plain, sampleResult())
+	if strings.Contains(plain.String(), "How this was decided:") {
+		t.Errorf("default report should not explain:\n%s", plain.String())
+	}
+
+	var explained bytes.Buffer
+	renderHumanWith(&explained, sampleResult(), true)
+	out := explained.String()
+	for _, want := range []string{"How this was decided:", "the rule compared two names"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("explained report missing %q:\n%s", want, out)
+		}
+	}
+	// Only the diagnostic that has an explanation gets the extra block.
+	if got := strings.Count(out, "How this was decided:"); got != 1 {
+		t.Errorf("explanation blocks = %d, want 1", got)
 	}
 }
 

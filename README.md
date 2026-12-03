@@ -96,6 +96,9 @@ go run .
 # same scan as one JSON document
 go run . --json
 
+# same scan, with each rule's explanation of how it decided
+go run . --explain
+
 # scan a specific project directory
 go run . scan ./some-project
 
@@ -106,9 +109,16 @@ go run . scan --json ./some-project
 go run . serve ./some-project
 ```
 
-`--json` is accepted before or after `scan`. Unknown subcommands, unknown
-flags and extra positional arguments are rejected with a short usage message
-instead of being guessed at.
+`--json` and `--explain` are accepted before or after `scan`. Unknown
+subcommands, unknown flags and extra positional arguments are rejected with a
+short usage message instead of being guessed at.
+
+`--explain` adds a short paragraph to every diagnostic saying how that rule
+reached its conclusion and what it deliberately did not inspect. The text is
+written beside the rule in the source, so it is identical on every run and
+costs no network or model call; the dashboard shows the same text behind a
+`How this was decided` disclosure, and JSON always carries it as
+`explanation`, whether or not the flag was used.
 
 ## Local dashboard
 
@@ -151,6 +161,11 @@ fetched.
   results in place, showing the same scanning state as a page load. It never
   runs a fix, edits project files, or stops a process; DevDoctor labels it
   "Rescan" rather than suggesting continuous monitoring.
+- **How a finding was made.** Every diagnostic carries a short explanation of
+  the rule's own reasoning and its blind spot — for example that `SEC-002`
+  reads file names and never contents. It sits behind a `How this was decided`
+  disclosure under the diagnostic, so the list stays scannable; `--explain`
+  prints the same text in the terminal.
 - **Copy-only fixes.** Diagnostics that carry a suggested fix show a
   `Copy fix` button beside the command. It copies the exact string the rule
   produced, using the clipboard API with a fallback that selects the text.
@@ -354,7 +369,7 @@ does not exist, a path that is a file — are written to stderr and exit `2`.
 - `tools` — `name`, `status` (`ok`, `not_found`, `error`) and `version` when known, for the tools the scanned project requires
 - `ports` — occupied development ports as `port`, `protocol`, and `process`/`pid` when readable
 - `facts` — project facts as `label` and `detail`
-- `diagnostics` — `id`, `severity`, `title`, `description`, `evidence`, `suggestedFix`
+- `diagnostics` — `id`, `severity`, `title`, `description`, `explanation`, `evidence`, `suggestedFix`
 - `summary` — counts for `info`, `warnings` and `errors`
 
 The document is deterministic: the same inputs produce byte-identical output,

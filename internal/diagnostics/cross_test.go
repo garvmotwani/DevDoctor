@@ -94,6 +94,9 @@ func TestDeclaredDatabaseNotListening(t *testing.T) {
 				if d.SuggestedFix != "" {
 					t.Errorf("SuggestedFix = %q, want none", d.SuggestedFix)
 				}
+				if d.Explanation == "" {
+					t.Error("DB-001 has no Explanation")
+				}
 			}
 			if tc.txt != "" && !strings.Contains(got[0].Evidence, tc.txt) {
 				t.Errorf("Evidence = %q, want it to mention %q", got[0].Evidence, tc.txt)

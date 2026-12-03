@@ -37,6 +37,9 @@ func TestPortOccupiedReportsNameAndPID(t *testing.T) {
 	if d.SuggestedFix != "" {
 		t.Errorf("SuggestedFix = %q, want empty: DevDoctor never suggests stopping a process", d.SuggestedFix)
 	}
+	if d.Explanation == "" {
+		t.Error("PORT-001 has no Explanation")
+	}
 }
 
 func TestPortOccupiedSaysWhenNameIsUnavailable(t *testing.T) {
@@ -101,6 +104,9 @@ func TestPortInspectionLimitedExplainsTheGap(t *testing.T) {
 	}
 	if !strings.Contains(d.Description, note) {
 		t.Errorf("Description should carry the explanation: %q", d.Description)
+	}
+	if d.Explanation == "" {
+		t.Error("PROC-001 has no Explanation")
 	}
 }
 

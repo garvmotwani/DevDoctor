@@ -83,7 +83,9 @@ func declaredDatabaseNotListening(rep project.Report, s process.Snapshot) []Diag
 			continue
 		}
 		out = append(out, Diagnostic{
-			ID:       "DB-001",
+			ID: "DB-001",
+			Explanation: "The rule matches declared dependency names against a fixed table of database clients and their default ports, then looks for that port among the listeners. " +
+				"A remote database, a container or a non-default port looks the same as an idle one, which is why this is information, and it stays silent when the port inspection itself was limited.",
 			Severity: SeverityInfo,
 			Title:    fmt.Sprintf("Project declares %s; port %d is not in use", db.Label, db.Port),
 			Description: fmt.Sprintf("package.json depends on %s, which usually connects to %s on port %d, "+

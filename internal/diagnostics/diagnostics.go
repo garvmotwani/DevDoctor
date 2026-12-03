@@ -53,6 +53,13 @@ type Diagnostic struct {
 	Description  string // what it means and why it matters
 	Evidence     string // the observed facts that triggered the rule
 	SuggestedFix string // command to consider; "" when we have nothing useful to suggest
+
+	// Explanation says how the rule reached its conclusion and what it
+	// deliberately did not inspect — the blind spot that makes a finding
+	// trustworthy or not. It is written next to the rule at compile time, so
+	// it is identical on every run and needs no model, network or project
+	// data. Evidence stays the per-run half; Explanation is the rule's half.
+	Explanation string
 }
 
 // Rule inspects evidence and returns every diagnostic it finds.

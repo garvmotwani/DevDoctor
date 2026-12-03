@@ -194,6 +194,26 @@ func TestDashboardCopyButtonsOnlyForSuggestedFixes(t *testing.T) {
 	}
 }
 
+// TestDashboardExplainsEachRule keeps the reasoning one click away, in the
+// page itself: a themed disclosure rather than a tooltip or a second page.
+func TestDashboardExplainsEachRule(t *testing.T) {
+	html, err := renderDashboard(sampleResult())
+	if err != nil {
+		t.Fatalf("renderDashboard: %v", err)
+	}
+	for _, want := range []string{
+		"<details><summary>How this was decided</summary>",
+		"the rule compared two names",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("dashboard missing %q", want)
+		}
+	}
+	if got := strings.Count(html, "<details>"); got != 1 {
+		t.Errorf("explanation blocks = %d, want 1 (only diagnostics that carry one)", got)
+	}
+}
+
 func TestDashboardHasRescanButton(t *testing.T) {
 	html, err := renderDashboard(sampleResult())
 	if err != nil {

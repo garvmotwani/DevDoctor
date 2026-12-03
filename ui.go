@@ -342,6 +342,8 @@ ul{padding-left:20px;margin:0}li{margin:6px 0}
 .meta{color:#55554f;font-size:.85rem}
 .fixrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:4px}
 .fix{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#f7f7f4;border:2px solid #0a0a0a;padding:6px 9px;display:inline-block;word-break:break-word}
+.diag details{margin-top:8px}.diag summary{cursor:pointer;font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.diag details p{margin:6px 0 0;font-size:.85rem;color:#55554f}
 .filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 button{font:inherit;font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#0a0a0a;background:#fff;border:2px solid #0a0a0a;border-radius:0;padding:7px 12px;cursor:pointer}
 button:hover{background:#d8ff3e}
@@ -362,7 +364,7 @@ button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2p
 <section class="panel"><h2>Diagnosis</h2>
 <div class="filters" role="group" aria-label="Filter diagnostics">{{range .Filters}}<button type="button" class="chip" data-filter="{{.Key}}" aria-pressed="false">{{.Label}}</button>{{end}}</div>
 <p class="meta" id="filter-count" aria-live="polite"></p>
-{{range .Diagnostics}}<article class="diag {{.Severity}}" data-category="{{.CategoryKey}}" data-severity="{{.Severity}}"><strong>{{.ID}} · {{.Title}}</strong> <span class="meta">{{.Category}}</span><p>{{.Description}}</p><p class="meta">Evidence: {{.Evidence}}</p>{{if .SuggestedFix}}<div class="fixrow"><code class="fix">{{.SuggestedFix}}</code><button type="button" class="copy" data-copy="{{.SuggestedFix}}" aria-label="Copy suggested fix for {{.ID}}">Copy fix</button></div>{{end}}</article>{{else}}<p class="meta" id="empty-all">No diagnostics. Your project looks healthy.</p>{{end}}
+{{range .Diagnostics}}<article class="diag {{.Severity}}" data-category="{{.CategoryKey}}" data-severity="{{.Severity}}"><strong>{{.ID}} · {{.Title}}</strong> <span class="meta">{{.Category}}</span><p>{{.Description}}</p><p class="meta">Evidence: {{.Evidence}}</p>{{if .Explanation}}<details><summary>How this was decided</summary><p>{{.Explanation}}</p></details>{{end}}{{if .SuggestedFix}}<div class="fixrow"><code class="fix">{{.SuggestedFix}}</code><button type="button" class="copy" data-copy="{{.SuggestedFix}}" aria-label="Copy suggested fix for {{.ID}}">Copy fix</button></div>{{end}}</article>{{else}}<p class="meta" id="empty-all">No diagnostics. Your project looks healthy.</p>{{end}}
 <p class="meta" id="filter-empty" hidden>No diagnostics match this filter.</p>
 <p class="meta" id="copy-status" role="status" aria-live="polite"></p>
 </section>

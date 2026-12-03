@@ -86,7 +86,9 @@ func goToolchainOlderThanModule(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:       "GO-001",
+		ID: "GO-001",
+		Explanation: "go.mod's go directive is parsed as a numeric version and compared with the version reported by go version. " +
+			"Both must be plain numbers: a directive like 1.24rc1 is skipped rather than guessed at, and an installed Go newer than the declaration always satisfies it.",
 		Severity: SeverityWarning,
 		Title:    "Installed Go is older than go.mod requires",
 		Description: fmt.Sprintf("go.mod declares Go %s, but the Go on PATH is %s. "+
@@ -114,7 +116,9 @@ func goSourcesWithoutModule(rep project.Report) []Diagnostic {
 		evidence = fmt.Sprintf("%d top-level .go files found; go.mod does not exist.", rep.GoFiles)
 	}
 	return []Diagnostic{{
-		ID:       "GO-002",
+		ID: "GO-002",
+		Explanation: "The rule counts .go files at the top level and checks for go.mod, and looks no deeper. " +
+			"A workspace whose modules live in subdirectories without a root go.mod is reported even when that layout is intentional.",
 		Severity: SeverityInfo,
 		Title:    "Go source files without go.mod",
 		Description: "This directory contains .go files but no go.mod, so it is not a Go module. " +

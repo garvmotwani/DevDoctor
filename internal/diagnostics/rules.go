@@ -42,7 +42,9 @@ func invalidPackageManifest(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:           "PKG-001",
+		ID: "PKG-001",
+		Explanation: "This rule only tries to decode package.json as JSON; it does not read the scripts, dependencies or any other field. " +
+			"A parse error is therefore reported without the file's content, and a manifest that parses is never judged on what it says.",
 		Severity:     SeverityError,
 		Title:        "package.json is not valid JSON",
 		Description:  "DevDoctor could not parse package.json. Node package managers and project tooling require valid JSON, so installs and scripts may fail until the syntax is corrected.",
@@ -60,7 +62,9 @@ func conflictingLockfiles(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:           "DEP-002",
+		ID: "DEP-002",
+		Explanation: "DevDoctor counts lockfiles by name only: it does not read them or compare their contents. " +
+			"Two different lockfile names are the whole evidence, which is why the rule cannot say which manager is the right one.",
 		Severity:     SeverityWarning,
 		Title:        "Multiple package-manager lockfiles detected",
 		Description:  "This project has lockfiles for more than one package manager. Those files can resolve different dependency trees, making installs and builds inconsistent across machines.",
@@ -84,7 +88,9 @@ func missingNodeModules(rep project.Report) []Diagnostic {
 		description += " DevDoctor could not identify one package manager safely, so it is not suggesting an install command."
 	}
 	return []Diagnostic{{
-		ID:           "DEP-001",
+		ID: "DEP-001",
+		Explanation: "The rule compares two things the scan saw: package.json exists, and node_modules does not. " +
+			"It never installs anything, and it does not check whether the manifest declares dependencies at all.",
 		Severity:     SeverityWarning,
 		Title:        "Node dependencies may not be installed",
 		Description:  description,
@@ -104,7 +110,9 @@ func missingPythonEnvironment(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:          "PY-001",
+		ID: "PY-001",
+		Explanation: "The rule looks for the directory names .venv and venv at the project root. " +
+			"A virtual environment kept elsewhere, or one managed by conda or a container, is invisible to that check.",
 		Severity:    SeverityInfo,
 		Title:       "Python environment not detected",
 		Description: "A Python dependency file was found, but no virtual environment directory (.venv or venv) is present. This may be intentional if dependencies are installed system-wide.",
@@ -128,7 +136,9 @@ func missingGitRepository(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:           "GIT-001",
+		ID: "GIT-001",
+		Explanation: "Only strong project markers count: a manifest or a Docker file. " +
+			"A lone .env or .gitignore is ignored as evidence, because scratch directories contain those too.",
 		Severity:     SeverityInfo,
 		Title:        "No Git repository detected",
 		Description:  "This directory contains project files, but no .git directory was found, so changes here are not under version control.",
@@ -157,7 +167,10 @@ func envFileNotIgnored(rep project.Report) []Diagnostic {
 		evidence = ".env exists in a Git working tree; .gitignore does not list .env."
 	}
 	return []Diagnostic{{
-		ID:       "ENV-005",
+		ID: "ENV-005",
+		Explanation: "The rule reads only the pattern lines of .git/info/exclude and .gitignore and asks whether any of them matches the name .env. " +
+			"It never reads the .env file or runs Git, so it reports what the ignore files declare, not what the repository index actually tracks. " +
+			"It stays silent when an ignore file cannot be read, because 'not ignored' would then be a claim it cannot support.",
 		Severity: SeverityWarning,
 		Title:    "Local .env is not ignored by Git",
 		Description: "This directory is a Git repository and contains a .env file, but Git is not told to ignore it. " +
@@ -177,7 +190,9 @@ func missingEnvFile(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:          "ENV-001",
+		ID: "ENV-001",
+		Explanation: "The rule compares two file names, .env and .env.example, and reads neither. " +
+			"It therefore cannot say which variables the application needs; ENV-002 does that, and only when both files exist.",
 		Severity:    SeverityWarning,
 		Title:       "No .env file found",
 		Description: "This project includes a .env.example file but no .env file. The example is a template: applications typically expect a real .env with local values, and may fail at startup without one.",
@@ -204,7 +219,9 @@ func missingEnvKeys(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:          "ENV-002",
+		ID: "ENV-002",
+		Explanation: "Both files are parsed for variable names only, and the values are discarded. " +
+			"A name counts as missing only when .env.example declares it and .env does not, so a value supplied by the shell or the host platform still counts as missing here.",
 		Severity:    SeverityWarning,
 		Title:       "Environment variables missing from .env",
 		Description: "These variables are declared in .env.example but are not set in .env. If the application reads them at startup, it may fail or behave unexpectedly.",
@@ -220,7 +237,9 @@ func emptyEnvVariables(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:          "ENV-003",
+		ID: "ENV-003",
+		Explanation: "The parser marks a name empty when nothing follows the equals sign, including FOO=\"\" and whitespace-only values. " +
+			"Emptiness is inspected and the text is dropped, so the report never carries what was there.",
 		Severity:    SeverityWarning,
 		Title:       "Environment variables have no value",
 		Description: "These variables are declared in .env but assigned nothing, which most loaders treat as unset. If the application requires them, startup will likely fail.",
@@ -241,7 +260,9 @@ func malformedEnvLines(rep project.Report) []Diagnostic {
 		lines[i] = fmt.Sprintf("line %d", n)
 	}
 	return []Diagnostic{{
-		ID:          "ENV-004",
+		ID: "ENV-004",
+		Explanation: "A line is recorded only when it is not a valid NAME=value pair, and only its line number is kept: a malformed line is often a pasted value, so its text is never stored. " +
+			"Comments and blank lines are skipped by the parser and cannot be reported.",
 		Severity:    SeverityWarning,
 		Title:       "Malformed lines in .env",
 		Description: "These lines are not NAME=value pairs, so most loaders ignore them and the variables they were meant to set stay unset. Line contents are not shown because a malformed line may contain a secret.",
@@ -287,7 +308,9 @@ func envExampleHasValues(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:       "SEC-001",
+		ID: "SEC-001",
+		Explanation: "The rule keeps the variable names from .env.example and checks whether the value beside a credential-shaped name is anything other than a placeholder: angle brackets, words like changeme or example, or repeated filler such as ****. " +
+			"Values are inspected for that shape and thrown away, so it cannot tell a real key from a convincing fake — only that a file meant to be published carries a value.",
 		Severity: SeverityWarning,
 		Title:    ".env.example holds credential-shaped values",
 		Description: "An example environment file is written to be committed and shared, so any value in it is readable by everyone with access to the repository. " +
@@ -318,7 +341,9 @@ func keyMaterialAtRoot(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:       "SEC-002",
+		ID: "SEC-002",
+		Explanation: "Only file names at the project root are examined: a key or certificate-store extension, or one of the conventional SSH private key names. " +
+			"Names suggesting public material (certificates, .pub files, CA chains) are excluded and no contents are opened, so the finding is about what Git would publish, not about what the file holds.",
 		Severity: SeverityWarning,
 		Title:    "Key-shaped file is not ignored by Git",
 		Description: "These files sit at the project root and are named like private keys or certificate stores, and the project's Git ignore files do not cover them, " +
@@ -353,7 +378,9 @@ func localEnvFilesNotIgnored(rep project.Report) []Diagnostic {
 		return nil
 	}
 	return []Diagnostic{{
-		ID:       "SEC-003",
+		ID: "SEC-003",
+		Explanation: "This is the same ignore-file check as ENV-005, applied to the sibling env files frameworks load. " +
+			"Whether a given framework actually reads each file is not checked; the rule reports only that the file exists and the ignore patterns do not cover it.",
 		Severity: SeverityWarning,
 		Title:    "Local environment files are not ignored by Git",
 		Description: "These environment files hold real local values, unlike .env.example, and this Git working tree is not told to ignore them. " +
@@ -398,7 +425,9 @@ func missingDependencyAudit(rep project.Report) []Diagnostic {
 		description += " DevDoctor could not identify one package manager safely, so it is not suggesting a command."
 	}
 	return []Diagnostic{{
-		ID:           "SEC-004",
+		ID: "SEC-004",
+		Explanation: "The rule looks for an audit script name or a declared audit tool, using the script and dependency names the scanner kept. " +
+			"It does not read script bodies, run a package manager, or contact an advisory database, so a project that audits in CI without declaring it is still reported — as information, not a warning.",
 		Severity:     SeverityInfo,
 		Title:        "No dependency vulnerability check declared",
 		Description:  description,
