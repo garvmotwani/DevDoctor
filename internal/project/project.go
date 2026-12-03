@@ -32,6 +32,10 @@ type Fact struct {
 	Detail string // optional extra information
 }
 
+// SuppressionFile is the project file that lists rule IDs DevDoctor should
+// leave out. It is read from the project root only, and only IDs are kept.
+const SuppressionFile = ".devdoctorignore"
+
 // Report is the result of scanning one project directory.
 //
 // Facts are for humans; Present, Env and EnvExample are for rules.
@@ -71,6 +75,11 @@ type Report struct {
 	// material. Only file names are kept: a key's contents are never read,
 	// so nothing from one can reach a report.
 	KeyFiles []string
+
+	// Suppressed lists the rule IDs this project asked DevDoctor to leave out,
+	// from .devdoctorignore at the project root. Only IDs are kept: any reason
+	// written beside one stays in the file and is never stored or printed.
+	Suppressed []string
 
 	// IgnorePatterns is the pattern text of the project's Git ignore files,
 	// in the order Git applies it: .git/info/exclude first, then .gitignore.
@@ -354,14 +363,22 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 	}
 	sort.Strings(keyFiles)
 
+	// Rule suppressions apply to every project, including one with no
+	// recognizable files, so they are read before the early return below.
+	suppressed, err := readSuppressions(fsys, path.Join(root, SuppressionFile))
+	if err != nil {
+		return Report{Root: root}, fmt.Errorf("read %s: %w", SuppressionFile, err)
+	}
+
 	// Nothing matched is itself a useful finding, not an error.
 	if len(found) == 0 {
 		return Report{
-			Root:     root,
-			Present:  present,
-			Facts:    []Fact{{Label: "plain directory", Detail: "no recognizable project files"}},
-			GoFiles:  goFiles,
-			KeyFiles: keyFiles,
+			Root:       root,
+			Present:    present,
+			Facts:      []Fact{{Label: "plain directory", Detail: "no recognizable project files"}},
+			GoFiles:    goFiles,
+			KeyFiles:   keyFiles,
+			Suppressed: suppressed,
 		}, nil
 	}
 
@@ -500,6 +517,7 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 		GoModule:         goModule,
 		GoFiles:          goFiles,
 		KeyFiles:         keyFiles,
+		Suppressed:       suppressed,
 		IgnorePatterns:   ignorePatterns,
 		IgnoreIncomplete: ignoreIncomplete,
 		Facts:            facts,
@@ -550,6 +568,45 @@ func readIgnoreFile(fsys fs.FS, name string) (patterns []string, exists bool, er
 		patterns = append(patterns, line)
 	}
 	return patterns, true, nil
+}
+
+// readSuppressions returns the rule IDs named in .devdoctorignore, in file
+// order and without duplicates.
+//
+// Only the first whitespace-separated token of a line counts, so a reason may
+// be written after the ID and a "#" starts a comment. Entries are uppercased
+// for comparison. Nothing else in the file is kept: a suppression is a rule ID,
+// and the report never needs the prose around it.
+func readSuppressions(fsys fs.FS, name string) ([]string, error) {
+	data, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	seen := make(map[string]bool)
+	var ids []string
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if i := strings.IndexByte(line, '#'); i >= 0 {
+			line = strings.TrimSpace(line[:i])
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		id := strings.ToUpper(fields[0])
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 // parsePackageManifest reads a deliberately narrow, safe package.json view.

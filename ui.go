@@ -130,6 +130,15 @@ type dashboardView struct {
 	InfoNote    string // informational count, deliberately worded as not a problem
 	Diagnostics []diagnosticView
 	Filters     []filterView
+
+	// Suppressed is the comma-joined list of rule IDs .devdoctorignore
+	// removed, so the page can say the list is shorter than the evidence.
+	Suppressed string
+
+	// ReportText is the same text the command line prints, rendered by the
+	// same function. The page offers it for copying rather than rebuilding
+	// the format in JavaScript, so the two can never drift apart.
+	ReportText string
 }
 
 // diagnosticView is a diagnostic plus the category the dashboard filters on.
@@ -279,6 +288,9 @@ func newDashboardView(res result) dashboardView {
 			CategoryKey: c.Key,
 		})
 	}
+	var report bytes.Buffer
+	renderHumanWith(&report, res, true)
+
 	return dashboardView{
 		Root:        res.Report.Root,
 		Result:      res,
@@ -287,6 +299,8 @@ func newDashboardView(res result) dashboardView {
 		InfoNote:    infoNote(summary.Info),
 		Diagnostics: diags,
 		Filters:     dashboardFilters(),
+		Suppressed:  strings.Join(res.Suppressed, ", "),
+		ReportText:  report.String(),
 	}
 }
 
@@ -348,6 +362,7 @@ ul{padding-left:20px;margin:0}li{margin:6px 0}
 .fix{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;background:#f7f7f4;border:2px solid #0a0a0a;padding:6px 9px;display:inline-block;word-break:break-word}
 .diag details{margin-top:8px}.diag summary{cursor:pointer;font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
 .diag details p{margin:6px 0 0;font-size:.85rem;color:#55554f}
+.report-text{margin:10px 0 0;padding:10px 12px;background:#f7f7f4;border:2px solid #0a0a0a;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.78rem;line-height:1.5;white-space:pre-wrap;overflow:auto;max-height:420px}
 .filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 button{font:inherit;font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#0a0a0a;background:#fff;border:2px solid #0a0a0a;border-radius:0;padding:7px 12px;cursor:pointer}
 button:hover{background:#d8ff3e}
@@ -358,12 +373,12 @@ button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2p
 </style></head><body><main>
 {{define "scanning"}}<section class="panel"><h2>Health</h2><p class="healthline meta">Scanning…</p><p class="meta">Reading the project, the developer tools and the listening ports. Results appear as soon as the scan finishes.</p></section>{{end}}
 <div class="hero"><div><h1>DevDoctor <span class="meta">v` + Version + `</span></h1><p class="sub">Local-first developer diagnostics · {{.Result.System.OS}} · {{.Result.System.Architecture}}</p><p class="meta">Scanning {{.Root}}</p></div>
-<div class="actions"><button type="button" id="rescan" title="Scan again. Nothing on disk or on the machine is changed.">Rescan</button><a href="/api/report">JSON API</a></div></div>
+<div class="actions"><button type="button" id="rescan" title="Scan again. Nothing on disk or on the machine is changed.">Rescan</button><button type="button" id="copy-report" title="Copy the same text the command line prints. Nothing is changed.">Copy report</button><a href="/api/report">JSON API</a></div></div>
 <div id="report" aria-live="polite" data-scanning="{{.Scanning}}">{{if .Scanning}}{{template "scanning" .}}{{else}}{{template "report" .}}{{end}}</div>
 <noscript><p class="meta">Results need JavaScript. <a href="?scan=1">Load the finished report</a> instead.</p></noscript>
 <template id="scanning-state">{{template "scanning" .}}</template>
 <template id="failure-state"><section class="panel"><h2>Health</h2><p class="healthline warn">Report unavailable</p><p class="meta">The project could not be scanned. Press Rescan to try again.</p></section></template>
-{{define "report"}}<section class="panel"><h2>Health</h2><p class="healthline {{if .Summary.Errors}}error{{else if .Summary.Warnings}}warn{{end}}">{{.Health}}</p><p class="meta">{{.InfoNote}}</p></section>
+{{define "report"}}<section class="panel"><h2>Health</h2><p class="healthline {{if .Summary.Errors}}error{{else if .Summary.Warnings}}warn{{end}}">{{.Health}}</p><p class="meta">{{.InfoNote}}</p>{{if .Suppressed}}<p class="meta">Suppressed by .devdoctorignore: {{.Suppressed}}</p>{{end}}</section>
 <section class="grid"><div class="card"><div class="number info">{{.Summary.Info}}</div><div class="meta">Information</div></div><div class="card"><div class="number {{if .Summary.Warnings}}warn{{end}}">{{.Summary.Warnings}}</div><div class="meta">Warnings</div></div><div class="card"><div class="number {{if .Summary.Errors}}error{{end}}">{{.Summary.Errors}}</div><div class="meta">Errors</div></div></section>
 <section class="panel"><h2>Diagnosis</h2>
 <div class="filters" role="group" aria-label="Filter diagnostics">{{range .Filters}}<button type="button" class="chip" data-filter="{{.Key}}" aria-pressed="false">{{.Label}}</button>{{end}}</div>
@@ -373,7 +388,8 @@ button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2p
 <p class="meta" id="copy-status" role="status" aria-live="polite"></p>
 </section>
 <section class="panel"><h2>Developer tools</h2><ul>{{range .Result.Tools}}<li><strong>{{.Tool.Name}}</strong> — {{.Status}}{{if .Version}} <span class="meta">{{.Version}}</span>{{end}}</li>{{else}}<li class="meta">No tools required by this project.</li>{{end}}</ul></section>
-<section class="panel"><h2>Project facts</h2><ul>{{range .Result.Report.Facts}}<li><strong>{{.Label}}</strong>{{if .Detail}} <span class="meta">— {{.Detail}}</span>{{end}}</li>{{else}}<li class="meta">No facts detected.</li>{{end}}</ul></section>{{end}}
+<section class="panel"><h2>Project facts</h2><ul>{{range .Result.Report.Facts}}<li><strong>{{.Label}}</strong>{{if .Detail}} <span class="meta">— {{.Detail}}</span>{{end}}</li>{{else}}<li class="meta">No facts detected.</li>{{end}}</ul></section>
+<section class="panel"><h2>Text report</h2><p class="meta">The same report the command line prints, including each rule's reasoning. Copy it when you ask for help.</p><details><summary>Show plain text</summary><pre class="report-text" id="report-text">{{.ReportText}}</pre></details><p class="meta" id="report-copy-status" role="status" aria-live="polite"></p></section>{{end}}
 </main>
 <script>
 (function () {
@@ -488,6 +504,52 @@ button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2p
     bindCopyButtons();
   }
 
+  // bindCopyReport is bound once: the button lives in the header, which a
+  // rescan does not replace, so binding it inside enhance would stack handlers.
+  function bindCopyReport() {
+    var button = document.getElementById('copy-report');
+    if (!button) { return; }
+    button.addEventListener('click', function () {
+      var pre = document.getElementById('report-text');
+      var text = pre ? pre.textContent : '';
+      if (!text) { return; }
+      function announce(text) {
+        var status = document.getElementById('report-copy-status');
+        if (status) { status.textContent = text; }
+      }
+      function fallback() {
+        if (!pre || !window.getSelection) {
+          flash(button, 'Copy failed');
+          announce('Could not copy the report.');
+          return;
+        }
+        if (pre.parentNode && pre.parentNode.tagName === 'DETAILS') {
+          pre.parentNode.open = true;
+        }
+        var range = document.createRange();
+        range.selectNodeContents(pre);
+        var selection = window.getSelection();
+        if (!selection) {
+          flash(button, 'Copy failed');
+          announce('Could not copy the report.');
+          return;
+        }
+        selection.removeAllRanges();
+        selection.addRange(range);
+        flash(button, 'Selected');
+        announce('Clipboard unavailable. The report text is selected; press Ctrl+C or Cmd+C.');
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          flash(button, 'Copied');
+          announce('Report copied as plain text.');
+        }, fallback);
+      } else {
+        fallback();
+      }
+    });
+  }
+
   function refresh() {
     if (busy) { return; }
     busy = true;
@@ -522,6 +584,7 @@ button:focus-visible,a:focus-visible{outline:3px solid #0a0a0a;outline-offset:2p
       });
   }
 
+  bindCopyReport();
   enhance();
   if (rescan) { rescan.addEventListener('click', refresh); }
   if (report.getAttribute('data-scanning') === 'true') { refresh(); }

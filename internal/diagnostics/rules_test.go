@@ -406,6 +406,65 @@ func TestMalformedEnvLines(t *testing.T) {
 	}
 }
 
+func TestUndocumentedEnvKeys(t *testing.T) {
+	cases := []struct {
+		name    string
+		rep     project.Report
+		want    bool
+		wantTxt string
+	}{
+		{
+			name:    "one undocumented name",
+			rep:     envReport(&env.File{Keys: []string{"A", "B"}}, &env.File{Keys: []string{"A"}}),
+			want:    true,
+			wantTxt: "B",
+		},
+		{
+			name:    "two undocumented names",
+			rep:     envReport(&env.File{Keys: []string{"A", "B", "C"}}, &env.File{Keys: []string{"A"}}),
+			want:    true,
+			wantTxt: "B, C",
+		},
+		{
+			name: "every name documented",
+			rep:  envReport(&env.File{Keys: []string{"A", "B"}}, &env.File{Keys: []string{"A", "B"}}),
+			want: false,
+		},
+		{
+			name: "example documents more than .env sets",
+			rep:  envReport(&env.File{Keys: []string{"A"}}, &env.File{Keys: []string{"A", "B"}}),
+			want: false,
+		},
+		{
+			// Without an example file there is nothing to be undocumented
+			// against; that is ENV-001's territory.
+			name: "no example file",
+			rep:  envReport(&env.File{Keys: []string{"A"}}, nil),
+			want: false,
+		},
+		{
+			name: "no .env file",
+			rep:  envReport(nil, &env.File{Keys: []string{"A"}}),
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := undocumentedEnvKeys(tc.rep)
+			if !tc.want {
+				wantNone(t, got)
+				return
+			}
+			// Information: a machine-local override looks exactly like a
+			// forgotten setting, so this is not called a fault.
+			wantOne(t, got, "ENV-006", SeverityInfo, "")
+			if !strings.Contains(got[0].Evidence, tc.wantTxt) {
+				t.Errorf("Evidence = %q, want it to mention %q", got[0].Evidence, tc.wantTxt)
+			}
+		})
+	}
+}
+
 func TestEnvFileNotIgnored(t *testing.T) {
 	repo := func(patterns ...string) project.Report {
 		return project.Report{

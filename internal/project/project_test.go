@@ -75,6 +75,53 @@ func wantLabels(t *testing.T, rep Report, present, absent []string) {
 	}
 }
 
+func TestScanReadsSuppressions(t *testing.T) {
+	fsys := fstest.MapFS{
+		"package.json": &fstest.MapFile{Data: []byte(`{}`)},
+		".devdoctorignore": &fstest.MapFile{Data: []byte(
+			"# rules this project deliberately ignores\n\n" +
+				"git-001  tracked in a private tracker\n" +
+				"PORT-001 # noisy on this machine\n" +
+				"GIT-001\n")},
+	}
+
+	rep, err := scanFS(fsys, "")
+	if err != nil {
+		t.Fatalf("scanFS: %v", err)
+	}
+
+	want := []string{"GIT-001", "PORT-001"}
+	if !reflect.DeepEqual(rep.Suppressed, want) {
+		t.Errorf("Suppressed = %v, want %v", rep.Suppressed, want)
+	}
+}
+
+func TestScanReadsSuppressionsInPlainDirectory(t *testing.T) {
+	// A directory with nothing recognizable still gets its suppressions read,
+	// so the early return cannot silently drop them.
+	fsys := fstest.MapFS{
+		".devdoctorignore": &fstest.MapFile{Data: []byte("GIT-001\n")},
+	}
+
+	rep, err := scanFS(fsys, "")
+	if err != nil {
+		t.Fatalf("scanFS: %v", err)
+	}
+	if len(rep.Suppressed) != 1 || rep.Suppressed[0] != "GIT-001" {
+		t.Errorf("Suppressed = %v, want [GIT-001]", rep.Suppressed)
+	}
+}
+
+func TestScanWithoutSuppressionFile(t *testing.T) {
+	rep, err := scanFS(fstest.MapFS{"go.mod": &fstest.MapFile{Data: []byte("module demo\n")}}, "")
+	if err != nil {
+		t.Fatalf("scanFS: %v", err)
+	}
+	if rep.Suppressed != nil {
+		t.Errorf("Suppressed = %v, want none", rep.Suppressed)
+	}
+}
+
 func TestScanNodeProject(t *testing.T) {
 	rep := scan(t, nodeProject)
 	wantLabels(t, rep,

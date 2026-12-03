@@ -46,6 +46,11 @@ type result struct {
 	Report      project.Report
 	Ports       process.Snapshot
 	Diagnostics []diagnostics.Diagnostic
+
+	// Suppressed names the rule IDs .devdoctorignore actually removed. They
+	// stay in the result so every renderer can say that something was left
+	// out, rather than quietly showing a shorter list.
+	Suppressed []string
 }
 
 // checkTools is a variable so tests can capture rendering and exit
@@ -239,6 +244,9 @@ func collect(root string) (result, error) {
 	// actually listening on. They run last so their notes sit after the
 	// per-half observations they depend on.
 	found = append(found, diagnostics.RunCross(rep, ports, diagnostics.CrossRules())...)
+	// Suppression is applied last, to the complete list, so a rule cannot
+	// escape it by running in a later engine.
+	found, suppressed := diagnostics.Suppress(found, rep.Suppressed)
 
 	return result{
 		System:      system.GetInfo(),
@@ -246,5 +254,6 @@ func collect(root string) (result, error) {
 		Report:      rep,
 		Ports:       ports,
 		Diagnostics: found,
+		Suppressed:  suppressed,
 	}, nil
 }

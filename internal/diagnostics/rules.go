@@ -28,6 +28,7 @@ func DefaultRules() []Rule {
 		missingEnvKeys,
 		emptyEnvVariables,
 		malformedEnvLines,
+		undocumentedEnvKeys,
 		envExampleHasValues,
 		keyMaterialAtRoot,
 		localEnvFilesNotIgnored,
@@ -302,6 +303,43 @@ func malformedEnvLines(rep project.Report) []Diagnostic {
 		Title:       "Malformed lines in .env",
 		Description: "These lines are not NAME=value pairs, so most loaders ignore them and the variables they were meant to set stay unset. Line contents are not shown because a malformed line may contain a secret.",
 		Evidence:    fmt.Sprintf("Could not parse: %s", strings.Join(lines, ", ")),
+	}}
+}
+
+// undocumentedEnvKeys implements ENV-006, the reverse of ENV-002: a variable is
+// set in .env but .env.example never mentions it.
+//
+// Information, not a warning. ENV-002 describes a missing setting as a likely
+// startup failure, which is a claim the two files support. A name that exists
+// only locally may be a required setting somebody forgot to document, or a
+// machine-specific override that has no business in the example — nothing in
+// the files distinguishes the two, so the rule reports the fact and leaves the
+// judgement to the author.
+func undocumentedEnvKeys(rep project.Report) []Diagnostic {
+	if rep.Env == nil || rep.EnvExample == nil {
+		return nil
+	}
+	var undocumented []string
+	for _, name := range rep.Env.Keys {
+		if !rep.EnvExample.Has(name) {
+			undocumented = append(undocumented, name)
+		}
+	}
+	if len(undocumented) == 0 {
+		return nil
+	}
+	return []Diagnostic{{
+		ID: "ENV-006",
+		Explanation: "Both files are parsed for variable names only, and the values are discarded. " +
+			"A name counts as undocumented when .env declares it and .env.example does not; the rule cannot tell a required setting from a machine-local override, which is why it is information rather than a warning.",
+		Severity: SeverityInfo,
+		Title:    "Environment variables are undocumented in .env.example",
+		Description: "These variables are set in .env but are not listed in .env.example, so someone cloning the project has no way to know " +
+			"they exist and their setup may fail or behave differently. A value that is genuinely machine-local belongs in .env.local " +
+			"instead, but DevDoctor cannot tell the two cases apart from names alone.",
+		Evidence: fmt.Sprintf("Declared in .env, absent from .env.example: %s", strings.Join(undocumented, ", ")),
+		// No SuggestedFix: documenting a variable means editing a file, and
+		// whether it should be documented at all is the author's call.
 	}}
 }
 

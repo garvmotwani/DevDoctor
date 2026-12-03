@@ -290,6 +290,41 @@ func TestRunExplainAddsRuleReasoning(t *testing.T) {
 	}
 }
 
+// TestRunSuppressesRules covers the escape hatch end to end: a listed rule
+// disappears from the diagnosis and from the exit code, and the report says it
+// was left out rather than pretending the finding never existed.
+func TestRunSuppressesRules(t *testing.T) {
+	stubTools(t)
+	stubPorts(t)
+	dir := writeFixture(t, map[string]string{
+		"requirements.txt": "flask\n",
+		".devdoctorignore": "# GIT-001 is tracked in a private tracker\nGIT-001\n",
+	})
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"scan", dir}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("exit code = %d, want %d (stderr: %s)", code, exitOK, stderr.String())
+	}
+	out := stdout.String()
+	if strings.Contains(out, "GIT-001 (info)") {
+		t.Errorf("the suppressed rule should not appear as a diagnostic:\n%s", out)
+	}
+	if !strings.Contains(out, "PY-001 (info)") {
+		t.Errorf("unrelated rules must survive suppression:\n%s", out)
+	}
+	if want := "Suppressed by .devdoctorignore: GIT-001."; !strings.Contains(out, want) {
+		t.Errorf("output missing %q:\n%s", want, out)
+	}
+
+	var jsonOut bytes.Buffer
+	if code := run([]string{"scan", "--json", dir}, &jsonOut, &stderr); code != exitOK {
+		t.Fatalf("json exit code = %d, want %d", code, exitOK)
+	}
+	if !strings.Contains(jsonOut.String(), `"GIT-001"`) {
+		t.Errorf("JSON should name the suppressed rule:\n%s", jsonOut.String())
+	}
+}
+
 func TestRunSelectsDirectory(t *testing.T) {
 	stubTools(t)
 	stubPorts(t)

@@ -211,8 +211,57 @@ func TestDashboardExplainsEachRule(t *testing.T) {
 			t.Errorf("dashboard missing %q", want)
 		}
 	}
-	if got := strings.Count(html, "<details>"); got != 1 {
+	// The page has a second disclosure for its text report; only the
+	// diagnostics should carry this one.
+	if got := strings.Count(html, "<details><summary>How this was decided</summary>"); got != 1 {
 		t.Errorf("explanation blocks = %d, want 1 (only diagnostics that carry one)", got)
+	}
+}
+
+// TestDashboardOffersReportCopy keeps the shareable half of the page: the same
+// text the CLI prints, rendered server-side by the same function, behind a
+// disclosure and a copy button.
+func TestDashboardOffersReportCopy(t *testing.T) {
+	html, err := renderDashboard(sampleResult())
+	if err != nil {
+		t.Fatalf("renderDashboard: %v", err)
+	}
+	for _, want := range []string{
+		`id="copy-report"`,
+		">Copy report</button>",
+		`id="report-text"`,
+		`class="report-text"`,
+		"<h2>Text report</h2>",
+		"DIAGNOSIS",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("dashboard missing %q", want)
+		}
+	}
+	// The copied text is the CLI report, so it carries the reasoning too.
+	if !strings.Contains(html, "How this was decided:") {
+		t.Error("the text report should include each rule's reasoning")
+	}
+}
+
+func TestDashboardNamesSuppressedRules(t *testing.T) {
+	res := sampleResult()
+	res.Suppressed = []string{"GIT-001", "PORT-001"}
+
+	html, err := renderDashboard(res)
+	if err != nil {
+		t.Fatalf("renderDashboard: %v", err)
+	}
+	if got := "Suppressed by .devdoctorignore: GIT-001, PORT-001"; !strings.Contains(html, got) {
+		t.Errorf("dashboard missing %q", got)
+	}
+
+	plain, err := renderDashboard(sampleResult())
+	if err != nil {
+		t.Fatalf("renderDashboard: %v", err)
+	}
+	if strings.Contains(plain, "Suppressed by .devdoctorignore") {
+		t.Error("a run with nothing suppressed should not mention suppressions")
 	}
 }
 

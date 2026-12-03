@@ -194,6 +194,11 @@ fetched.
   produced, using the clipboard API with a fallback that selects the text.
   DevDoctor never executes a suggested command, and no button appears when a
   diagnostic has no fix.
+- **Copy the report.** A `Copy report` button copies the same plain text the
+  command line prints, including each rule's reasoning. That text is rendered
+  on the server by the CLI's own renderer and shown behind a `Show plain text`
+  disclosure, so the page and the terminal cannot drift apart; with no
+  clipboard access the disclosure opens and the text is selected instead.
 
 ## Project intelligence
 
@@ -238,6 +243,7 @@ offline:
 | `ENV-003`    | warning | a variable in `.env` is declared with an empty value                |
 | `ENV-004`    | warning | a `.env` line is not a `NAME=value` pair                            |
 | `ENV-005`    | warning | `.env` sits in a Git working tree that does not ignore it           |
+| `ENV-006`    | info    | a variable is set in `.env` but missing from `.env.example`         |
 | `SEC-001`    | warning | `.env.example` carries a value for a credential-shaped name         |
 | `SEC-002`    | warning | a private-key-shaped file is not ignored by Git                     |
 | `SEC-003`    | warning | `.env.local` or another local env file is not ignored by Git        |
@@ -256,6 +262,31 @@ stays silent when either file cannot be read, so it never calls a `.env`
 unprotected without evidence. It carries no fix command: editing `.gitignore`
 is a file edit, which DevDoctor does not make. `ENV-002` reads `.env.example`
 and `.env` together, so it can only list a name that the example declares.
+`ENV-006` reads the same pair the other way round and lists names that `.env`
+sets but the example never mentions. It is information rather than a warning
+because a forgotten setting and a machine-local override look identical from
+names alone.
+
+### Suppressing a rule
+
+DevDoctor's findings are meant to be defensible, but a project can still decide
+that a rule does not apply to it. A `.devdoctorignore` file at the project root
+lists rule IDs to leave out, one per line; `#` starts a comment and anything
+after an ID is ignored:
+
+```text
+# .devdoctorignore
+GIT-001        vendor checkout, tracked elsewhere
+PORT-001       this machine always has 8080 held
+```
+
+A listed rule produces no diagnostic and does not affect the exit code. The
+report never hides that something was removed: the text report prints
+`Suppressed by .devdoctorignore: GIT-001`, the dashboard shows the same line
+under the health summary, and JSON carries a `suppressed` array of the IDs that
+actually matched. An ID that matched nothing is not named, because it changed no
+output. Only the IDs are read — the reasons written beside them stay in the file
+and are never stored or printed.
 
 ### Security checks
 
@@ -422,6 +453,7 @@ does not exist, a path that is a file — are written to stderr and exit `2`.
 - `ports` — occupied development ports as `port`, `protocol`, and `process`/`pid` when readable
 - `facts` — project facts as `label` and `detail`
 - `diagnostics` — `id`, `severity`, `title`, `description`, `explanation`, `evidence`, `suggestedFix`
+- `suppressed` — rule IDs that `.devdoctorignore` removed from this run
 - `summary` — counts for `info`, `warnings` and `errors`
 
 The document is deterministic: the same inputs produce byte-identical output,

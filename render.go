@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 
 	"devdoctor/internal/diagnostics"
+	"devdoctor/internal/project"
 	"devdoctor/internal/tools"
 )
 
@@ -94,6 +96,11 @@ func renderHumanWith(w io.Writer, res result, explain bool) {
 	} else {
 		fmt.Fprintf(w, "%s found.\n", plural(problems, "problem"))
 	}
+	// A suppression shortens the list above, so the report says so. Otherwise
+	// a project could look cleaner than the evidence supports.
+	if len(res.Suppressed) > 0 {
+		fmt.Fprintf(w, "Suppressed by %s: %s.\n", project.SuppressionFile, strings.Join(res.Suppressed, ", "))
+	}
 }
 
 // severitySymbol maps a Severity to the CLI glyph used for it.
@@ -131,6 +138,7 @@ type jsonReport struct {
 	Ports       []jsonPort       `json:"ports"`
 	Facts       []jsonFact       `json:"facts"`
 	Diagnostics []jsonDiagnostic `json:"diagnostics"`
+	Suppressed  []string         `json:"suppressed"`
 	Summary     jsonSummary      `json:"summary"`
 }
 
@@ -187,6 +195,7 @@ func renderJSON(w io.Writer, res result) error {
 		Ports:       make([]jsonPort, 0, len(res.Ports.Ports)),
 		Facts:       make([]jsonFact, 0, len(res.Report.Facts)),
 		Diagnostics: make([]jsonDiagnostic, 0, len(res.Diagnostics)),
+		Suppressed:  make([]string, 0, len(res.Suppressed)),
 	}
 
 	for _, r := range res.Tools {
@@ -222,6 +231,7 @@ func renderJSON(w io.Writer, res result) error {
 		})
 	}
 
+	out.Suppressed = append(out.Suppressed, res.Suppressed...)
 	out.Summary = summarize(res.Diagnostics)
 
 	enc := json.NewEncoder(w)

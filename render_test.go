@@ -85,7 +85,7 @@ func TestRenderJSONShape(t *testing.T) {
 		t.Fatalf("Unmarshal: %v", err)
 	}
 
-	for _, key := range []string{"version", "root", "system", "tools", "ports", "facts", "diagnostics", "summary"} {
+	for _, key := range []string{"version", "root", "system", "tools", "ports", "facts", "diagnostics", "suppressed", "summary"} {
 		if _, ok := doc[key]; !ok {
 			t.Errorf("JSON is missing top-level key %q", key)
 		}
@@ -203,7 +203,7 @@ func TestRenderJSONEmptySlices(t *testing.T) {
 		t.Fatalf("renderJSON error: %v", err)
 	}
 	out := buf.String()
-	for _, want := range []string{`"tools": []`, `"ports": []`, `"facts": []`, `"diagnostics": []`} {
+	for _, want := range []string{`"tools": []`, `"ports": []`, `"facts": []`, `"diagnostics": []`, `"suppressed": []`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("empty result should encode %s, got:\n%s", want, out)
 		}
@@ -329,6 +329,42 @@ func TestRenderHumanExplainFlag(t *testing.T) {
 	// Only the diagnostic that has an explanation gets the extra block.
 	if got := strings.Count(out, "How this was decided:"); got != 1 {
 		t.Errorf("explanation blocks = %d, want 1", got)
+	}
+}
+
+func TestRenderHumanNamesSuppressedRules(t *testing.T) {
+	res := result{
+		Diagnostics: []diagnostics.Diagnostic{
+			{ID: "PY-001", Severity: diagnostics.SeverityInfo, Title: "note"},
+		},
+		Suppressed: []string{"GIT-001"},
+	}
+	var buf bytes.Buffer
+	renderHuman(&buf, res)
+	out := buf.String()
+	if want := "Suppressed by .devdoctorignore: GIT-001."; !strings.Contains(out, want) {
+		t.Errorf("human output missing %q:\n%s", want, out)
+	}
+}
+
+func TestRenderJSONListsSuppressedRules(t *testing.T) {
+	res := sampleResult()
+	res.Suppressed = []string{"GIT-001", "PORT-001"}
+
+	var buf bytes.Buffer
+	if err := renderJSON(&buf, res); err != nil {
+		t.Fatalf("renderJSON error: %v", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	list, ok := doc["suppressed"].([]any)
+	if !ok || len(list) != 2 {
+		t.Fatalf("suppressed = %v, want two IDs", doc["suppressed"])
+	}
+	if list[0] != "GIT-001" || list[1] != "PORT-001" {
+		t.Errorf("suppressed = %v, want the IDs in order", list)
 	}
 }
 
