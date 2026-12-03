@@ -46,6 +46,8 @@ func TestParseArgs(t *testing.T) {
 		{name: "help long", args: []string{"--help"}, want: options{help: true}},
 		{name: "help short", args: []string{"-h"}, want: options{help: true}},
 		{name: "help subcommand", args: []string{"help"}, want: options{help: true}},
+		{name: "version long", args: []string{"--version"}, want: options{version: true}},
+		{name: "version single dash", args: []string{"-version"}, want: options{version: true}},
 		{name: "unknown command", args: []string{"build"}, wantErr: true},
 		{name: "unknown command with json", args: []string{"--json", "doctor"}, wantErr: true},
 		{name: "too many arguments", args: []string{"scan", "a", "b"}, wantErr: true},
@@ -217,6 +219,41 @@ func TestRunHelp(t *testing.T) {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("help output missing %q:\n%s", want, stdout.String())
 		}
+	}
+}
+
+func TestRunVersion(t *testing.T) {
+	stubTools(t)
+	stubPorts(t)
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"--version"}, &stdout, &stderr); code != exitOK {
+		t.Errorf("--version exit code = %d, want %d", code, exitOK)
+	}
+	if want := "DevDoctor v" + Version + "\n"; stdout.String() != want {
+		t.Errorf("--version output = %q, want %q", stdout.String(), want)
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("--version wrote to stderr: %q", stderr.String())
+	}
+}
+
+// TestRunVersionNeedsNoScan keeps the flag cheap: it answers before the
+// directory is resolved, so it works from a path that does not exist.
+func TestRunVersionNeedsNoScan(t *testing.T) {
+	original := checkTools
+	checkTools = func([]tools.Tool) []tools.Result {
+		t.Error("--version should not run tool checks")
+		return nil
+	}
+	t.Cleanup(func() { checkTools = original })
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"--version", "scan", filepath.Join(t.TempDir(), "gone")}, &stdout, &stderr); code != exitOK {
+		t.Errorf("exit code = %d, want %d (stderr: %s)", code, exitOK, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), Version) {
+		t.Errorf("output = %q, want the version", stdout.String())
 	}
 }
 

@@ -115,6 +115,97 @@ func TestPackageManifestDiagnostics(t *testing.T) {
 	})
 }
 
+// managerReport builds a report whose package.json parsed cleanly, with the
+// given packageManager field. Lockfile evidence still comes from Present.
+func managerReport(declared string, present ...string) project.Report {
+	rep := report(present...)
+	rep.Package = &project.PackageManifest{PackageManager: declared}
+	return rep
+}
+
+func TestDeclaredManagerConflict(t *testing.T) {
+	cases := []struct {
+		name string
+		rep  project.Report
+		want bool
+	}{
+		{
+			// The declaration is the field's name only; the version and
+			// hash beside it are never part of the comparison.
+			name: "pnpm declared, npm lockfile",
+			rep:  managerReport("pnpm@9.1.0+sha512.abc", "package.json", "package-lock.json"),
+			want: true,
+		},
+		{
+			name: "yarn declared, pnpm lockfile",
+			rep:  managerReport("yarn@4.1.0", "package.json", "pnpm-lock.yaml"),
+			want: true,
+		},
+		{
+			name: "matching declaration",
+			rep:  managerReport("pnpm@9.1.0", "package.json", "pnpm-lock.yaml"),
+			want: false,
+		},
+		{
+			name: "no lockfile yet",
+			rep:  managerReport("pnpm@9.1.0", "package.json"),
+			want: false,
+		},
+		{
+			// Several lockfiles are DEP-002's finding; adding a second
+			// warning for the same evidence would just repeat it.
+			name: "conflicting lockfiles",
+			rep:  managerReport("pnpm@9.1.0", "package.json", "package-lock.json", "yarn.lock"),
+			want: false,
+		},
+		{
+			name: "unrecognized manager name",
+			rep:  managerReport("corepack@0.29.4", "package.json", "package-lock.json"),
+			want: false,
+		},
+		{
+			name: "no packageManager field",
+			rep:  managerReport("", "package.json", "yarn.lock"),
+			want: false,
+		},
+		{
+			name: "no manifest",
+			rep:  project.Report{Present: map[string]bool{"package-lock.json": true}},
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := declaredManagerConflict(tc.rep)
+			if !tc.want {
+				wantNone(t, got)
+				return
+			}
+			// No fix: choosing a manager is the author's decision.
+			wantOne(t, got, "DEP-003", SeverityWarning, "")
+			if !strings.Contains(got[0].Evidence, "packageManager") {
+				t.Errorf("Evidence = %q, want the declared field named", got[0].Evidence)
+			}
+			if !strings.Contains(got[0].Description, "pnpm") && !strings.Contains(got[0].Description, "yarn") {
+				t.Errorf("Description = %q, want the declared manager", got[0].Description)
+			}
+		})
+	}
+}
+
+// TestConflictingDeclarationWithholdsInstallFix keeps the two rules from
+// contradicting each other: when the declaration and the lockfile disagree,
+// DEP-001 must not suggest the lockfile's install command.
+func TestConflictingDeclarationWithholdsInstallFix(t *testing.T) {
+	rep := managerReport("pnpm@9.1.0", "package.json", "package-lock.json")
+
+	got := missingNodeModules(rep)
+	wantOne(t, got, "DEP-001", SeverityWarning, "")
+	if !strings.Contains(got[0].Description, "could not identify one package manager") {
+		t.Errorf("Description = %q, want the reason the fix is withheld", got[0].Description)
+	}
+}
+
 func TestMissingPythonEnvironment(t *testing.T) {
 	cases := []struct {
 		name string

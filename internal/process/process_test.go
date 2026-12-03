@@ -44,6 +44,41 @@ func TestParseNetstatKeepsPortWithoutPID(t *testing.T) {
 	}
 }
 
+func TestParseLsof(t *testing.T) {
+	// Trimmed copy of real `lsof -nP -iTCP -sTCP:LISTEN` output: IPv4 and
+	// IPv6 rows, a wildcard address, and a prose line lsof emits as a
+	// warning.
+	out := "COMMAND     PID   USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME\n" +
+		"node      23976  garvm   23u  IPv4 0x1234567890abcdef      0t0  TCP 127.0.0.1:3000 (LISTEN)\n" +
+		"node      23976  garvm   24u  IPv6 0x1234567890abcdea      0t0  TCP [::1]:3000 (LISTEN)\n" +
+		"python3.1 14232  garvm    5u  IPv4 0x1234567890abcdeb      0t0  TCP *:8000 (LISTEN)\n" +
+		"lsof: WARNING: can't stat() fuse.gvfsd-fuse file system\n"
+
+	got := parseLsof(out)
+
+	// Both address families are kept here: snapshotFrom is what collapses
+	// duplicate ports, and it prefers the row that named its owner.
+	want := []Listener{
+		{Port: 3000, Protocol: "tcp", PID: 23976, Process: "node"},
+		{Port: 3000, Protocol: "tcp", PID: 23976, Process: "node"},
+		{Port: 8000, Protocol: "tcp", PID: 14232, Process: "python3.1"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("parseLsof() = %+v, want %+v", got, want)
+	}
+}
+
+func TestParseLsofKeepsPortWithoutOwner(t *testing.T) {
+	// A row whose PID cannot be read still proves the port is occupied, so
+	// it survives with PID 0 and no owner name rather than being dropped.
+	out := "node abc garvm 3u IPv4 0x1 0t0 TCP *:5173 (LISTEN)\n"
+	got := parseLsof(out)
+	want := []Listener{{Port: 5173, Protocol: "tcp"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("parseLsof() = %+v, want %+v", got, want)
+	}
+}
+
 func TestParseTasklist(t *testing.T) {
 	out := "\"System Idle Process\",\"0\",\"Services\",\"0\",\"8 K\"\r\n" +
 		"\"System\",\"4\",\"Services\",\"0\",\"1,120 K\"\r\n" +

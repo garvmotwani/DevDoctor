@@ -194,6 +194,12 @@ func (r Report) PackageManager() (string, bool) {
 	if len(managers) != 1 {
 		return "", false
 	}
+	// A declaration that contradicts the only lockfile makes either command a
+	// guess. DEP-003 reports the contradiction, and until it is resolved no
+	// rule offers a manager-specific command.
+	if declared, ok := r.DeclaredPackageManager(); ok && declared != managers[0] {
+		return "", false
+	}
 	return managers[0], true
 }
 
@@ -201,6 +207,26 @@ func (r Report) PackageManager() (string, bool) {
 // order. More than one value is evidence of an ambiguous install workflow.
 func (r Report) PackageManagers() []string {
 	return packageManagers(r.Present)
+}
+
+// DeclaredPackageManager returns the manager named by package.json's
+// packageManager field ("pnpm@9.1.0" becomes "pnpm"), and whether that name is
+// one DevDoctor can compare with a lockfile. The version and integrity hash
+// after the name are dropped, and a field naming anything else is not
+// interpreted rather than guessed at.
+func (r Report) DeclaredPackageManager() (string, bool) {
+	if r.Package == nil {
+		return "", false
+	}
+	field := strings.TrimSpace(r.Package.PackageManager)
+	if i := strings.Index(field, "@"); i > 0 {
+		field = field[:i]
+	}
+	switch field {
+	case "npm", "pnpm", "yarn", "bun":
+		return field, true
+	}
+	return "", false
 }
 
 // marker is a path whose existence lets us claim label.

@@ -160,6 +160,7 @@ var (
 	categorySecurity     = diagnosticCategory{Key: "security", Label: "Security"}
 	categoryNode         = diagnosticCategory{Key: "node", Label: "Node.js"}
 	categoryPorts        = diagnosticCategory{Key: "ports", Label: "Ports"}
+	categoryTools        = diagnosticCategory{Key: "tools", Label: "Developer tools"}
 	categoryGit          = diagnosticCategory{Key: "git", Label: "Git"}
 	categoryPython       = diagnosticCategory{Key: "python", Label: "Python"}
 	categoryGo           = diagnosticCategory{Key: "go", Label: "Go"}
@@ -187,6 +188,8 @@ func categoryForID(id string) diagnosticCategory {
 		return categoryNode
 	case "PORT", "PROC":
 		return categoryPorts
+	case "TOOL":
+		return categoryTools
 	case "GIT":
 		return categoryGit
 	case "PY":
@@ -213,6 +216,7 @@ func dashboardFilters() []filterView {
 		{Key: "security", Label: "Security"},
 		{Key: "node", Label: "Node.js"},
 		{Key: "ports", Label: "Ports"},
+		{Key: "tools", Label: "Developer tools"},
 		{Key: "git", Label: "Git"},
 		{Key: "python", Label: "Python"},
 		{Key: "go", Label: "Go"},

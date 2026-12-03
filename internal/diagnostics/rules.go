@@ -13,6 +13,7 @@ func DefaultRules() []Rule {
 	return []Rule{
 		invalidPackageManifest,
 		conflictingLockfiles,
+		declaredManagerConflict,
 		unsupportedNodeRange,
 		nodeVersionMismatch,
 		goToolchainOlderThanModule,
@@ -70,6 +71,40 @@ func conflictingLockfiles(rep project.Report) []Diagnostic {
 		Description:  "This project has lockfiles for more than one package manager. Those files can resolve different dependency trees, making installs and builds inconsistent across machines.",
 		Evidence:     fmt.Sprintf("Lockfiles indicate: %s.", strings.Join(managers, ", ")),
 		SuggestedFix: "Choose one package manager and remove the obsolete lockfiles",
+	}}
+}
+
+// declaredManagerConflict implements DEP-003: package.json names one package
+// manager while the project's only lockfile belongs to another. The two produce
+// different dependency trees, so an install that honours the declaration and a
+// CI job that installs from the lockfile disagree about what is installed.
+//
+// Only the manager name is compared, never its version or integrity hash, and
+// the rule stays quiet whenever the evidence is ambiguous: a fresh project with
+// no lockfile says nothing, and several lockfiles are DEP-002's finding.
+func declaredManagerConflict(rep project.Report) []Diagnostic {
+	declared, ok := rep.DeclaredPackageManager()
+	if !ok {
+		return nil
+	}
+	managers := rep.PackageManagers()
+	if len(managers) != 1 || managers[0] == declared {
+		return nil
+	}
+	return []Diagnostic{{
+		ID: "DEP-003",
+		Explanation: "The rule reads the manager name in package.json's packageManager field, ignoring the version and integrity hash beside it, " +
+			"and compares it with the manager that a single lockfile implies. " +
+			"It stays silent with no lockfile, with more than one lockfile (DEP-002 reports that), and when the field names a manager it does not recognize, so a warning always rests on one declared name and one lockfile name.",
+		Severity: SeverityWarning,
+		Title:    "Declared package manager does not match the lockfile",
+		Description: fmt.Sprintf("package.json declares %s as the package manager, but the project's only lockfile belongs to %s. "+
+			"An install run with the declared manager rewrites the dependency tree without updating that lockfile, and an install that "+
+			"follows the lockfile produces a different tree, so a developer and CI can end up with different dependencies. "+
+			"DevDoctor does not choose between them: which manager the project uses is the author's decision.", declared, managers[0]),
+		Evidence: fmt.Sprintf("package.json declares packageManager %q; lockfiles indicate %s.", rep.Package.PackageManager, managers[0]),
+		// No SuggestedFix: removing a lockfile or a declaration is a
+		// decision about the project, not a command to run.
 	}}
 }
 

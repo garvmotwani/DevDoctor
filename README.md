@@ -29,13 +29,25 @@ suggested next step. It never executes a fix automatically.
 - **Practical stack insight.** Detects Go, Node.js, Python, Docker, Git, common
   frameworks, package managers, and occupied development ports. Tool checks are
   scoped to the project: only the toolchains its own files require are looked
-  up, so a Go module is never told about Docker.
+  up, so a Go module is never told about Docker. A required tool that is not
+  installed is reported as a warning, not left for you to notice in a side
+  panel.
 - **Automation-ready.** Text, JSON, and documented exit codes support both
   human workflows and CI scripts.
 
+## Install
+
+Tagged releases are built by CI (`.github/workflows/release.yml`): pushing a
+`v*` tag publishes archives for Windows, macOS and Linux on `amd64` and
+`arm64`, each with a `checksums.txt` beside it. Download one from the
+[releases page](https://github.com/garvmotwani/DevDoctor/releases), unpack it
+and put `devdoctor` on your `PATH`. The archive's binary reports the version it
+was released as.
+
 ## Quick start
 
-Prerequisite: [Go 1.21+](https://go.dev/dl/).
+Prerequisite: [Go 1.21+](https://go.dev/dl/). Running from source needs nothing
+else.
 
 ```bash
 git clone https://github.com/garvmotwani/DevDoctor.git
@@ -86,6 +98,10 @@ to test.
 | —     | Go project support (`go.mod`, toolchain check) | done (tests included) |
 | —     | Declared database vs. listening port (`DB-001`) | done (tests included) |
 | —     | Security visibility (`SEC-001`–`SEC-004`) | done (tests included) |
+| —     | Required toolchain check (`TOOL-001`)    | done (tests included) |
+| —     | Declared package manager vs. lockfile (`DEP-003`) | done (tests included) |
+| —     | macOS port and process inspection        | done (tests included) |
+| —     | Tagged releases with prebuilt binaries   | done |
 
 ## Commands
 
@@ -99,6 +115,9 @@ go run . --json
 # same scan, with each rule's explanation of how it decided
 go run . --explain
 
+# print the version and exit without scanning
+go run . --version
+
 # scan a specific project directory
 go run . scan ./some-project
 
@@ -109,7 +128,10 @@ go run . scan --json ./some-project
 go run . serve ./some-project
 ```
 
-`--json` and `--explain` are accepted before or after `scan`. Unknown
+`--json`, `--explain` and `--version` are accepted before or after `scan`.
+`--version` prints `DevDoctor v<version>` and exits immediately — it resolves
+no path and runs no checks, so it answers from anywhere. Release builds pin
+that version from the tag with `-ldflags "-X main.Version=…"`. Unknown
 subcommands, unknown flags and extra positional arguments are rejected with a
 short usage message instead of being guessed at.
 
@@ -144,11 +166,12 @@ fetched.
   "2 warnings and 1 error need attention". Informational notes stay visible in
   their own count and are never described as problems.
 - **Filters.** `All`, `Warnings`, `Information`, `Dependencies`, `Environment`,
-  `Security`, `Node.js`, `Ports`, `Git`, `Python`, `Go` and
+  `Security`, `Node.js`, `Ports`, `Developer tools`, `Git`, `Python`, `Go` and
   `Project configuration` narrow the diagnosis list in the browser; `All`
   restores everything. Categories come from diagnostic ID prefixes
-  (`DEP-`/`DB-`, `ENV-`, `SEC-`, `NODE-`/`SCRIPT-`, `PORT-`/`PROC-`, `GIT-`,
-  `PY-`, `GO-`, `PKG-`), so a rule's category is never hand-written in the UI.
+  (`DEP-`/`DB-`, `ENV-`, `SEC-`, `NODE-`/`SCRIPT-`, `PORT-`/`PROC-`, `TOOL-`,
+  `GIT-`, `PY-`, `GO-`, `PKG-`), so a rule's category is never hand-written in
+  the UI.
 - **Developer tools.** The tools panel lists only what the scanned project
   needs: a `go.mod` or top-level `.go` files check Go, `package.json` and the
   Node.js lockfiles check Node.js plus the package manager those lockfiles
@@ -201,6 +224,7 @@ offline:
 | `PKG-001`    | error   | `package.json` exists but is not valid JSON                        |
 | `DEP-001`    | warning | dependencies are declared but `node_modules` is missing            |
 | `DEP-002`    | warning | lockfiles for more than one package manager                        |
+| `DEP-003`    | warning | `packageManager` names a different manager than the only lockfile  |
 | `SCRIPT-001` | warning | `package.json` declares none of `dev`, `start`, `build` or `test`   |
 | `SCRIPT-002` | info    | a `build` script but no `test` script                              |
 | `NODE-001`   | warning | the installed Node.js does not satisfy `engines.node`              |
@@ -219,6 +243,7 @@ offline:
 | `SEC-003`    | warning | `.env.local` or another local env file is not ignored by Git        |
 | `SEC-004`    | info    | `package.json` declares no dependency vulnerability check           |
 | `DB-001`     | info    | a database client is declared but its default port is idle          |
+| `TOOL-001`   | warning | the project requires a tool that is not installed                   |
 
 `SCRIPT-001` is a warning because there is no obvious way to run the project,
 not because the project is broken: libraries legitimately ship without these
@@ -306,6 +331,28 @@ a service that starts on demand are all ordinary setups. The rule stays silent
 when port inspection was itself limited — absence of a listener is only evidence
 if listeners could be seen at all.
 
+### Required toolchain
+
+The developer-tool checks are not a machine inventory: the list is chosen from
+the project's own files, so a `package.json` project checks Node.js and npm, a
+`go.mod` checks Go, a `Dockerfile` checks Docker, and a directory with none of
+those checks nothing. `TOOL-001` turns a missing required tool into a warning,
+because nothing in that project can be installed, built or run without it — a
+finding the tools panel showed but the summary used to call healthy. It names
+the command (`node`, `go`, `docker`) and never a path, and it says nothing when
+a tool is present but its version output was unreadable: the executable exists,
+which is a different situation from absent.
+
+`DEP-003` compares the `packageManager` field in `package.json` with the
+manager a single lockfile implies. A project declaring `pnpm@9` beside a
+`package-lock.json` installs two different trees depending on whether the
+declaration or the lockfile is followed. Only the name is compared — the
+version and integrity hash are ignored — and the rule stays silent when there
+is no lockfile, when there are several (that is `DEP-002`), or when the field
+names something DevDoctor cannot match to a lockfile. While such a
+contradiction stands, no rule suggests a manager-specific install or audit
+command, because either one would be a guess.
+
 ## Build
 
 ```bash
@@ -335,6 +382,11 @@ go build ./...
 
 This keeps the command-line tool and its local dashboard buildable as the rule
 set grows.
+
+A `v*` tag additionally runs `.github/workflows/release.yml`, which re-runs the
+tests on the tagged commit, cross-compiles Windows, macOS and Linux binaries for
+`amd64` and `arm64`, and attaches the archives plus a `checksums.txt` to a
+GitHub release. Nothing is published for an untagged commit.
 
 ## Exit codes
 
@@ -414,11 +466,15 @@ really do expose this differently:
 | ------- | ------------------------------------------------------------ |
 | Windows | `netstat -ano -p tcp` for listening sockets and PIDs, `tasklist /FO CSV /NH` for process names |
 | Linux   | `/proc/net/tcp` and `/proc/net/tcp6` for sockets, `/proc/<pid>/fd` to match a socket inode to its owner, `/proc/<pid>/comm` for the name |
+| macOS   | `lsof -nP -iTCP -sTCP:LISTEN` for listening sockets, PIDs and process names |
 | other   | not implemented; the scan says so (`PROC-001`) instead of claiming no ports are in use |
 
 Windows has no `/proc`, and the IP Helper API that holds the same data needs
 cgo. Linux has `/proc` but `ss`, `netstat` and `lsof` are optional packages, so
 DevDoctor reads the kernel files directly and runs no external program there.
+macOS also has no readable socket table without cgo, but it ships `lsof`, which
+needs no elevation to see your own processes; a sandbox that denies it is
+reported as a limitation rather than as an idle machine.
 
 Two boundaries are respected on purpose:
 

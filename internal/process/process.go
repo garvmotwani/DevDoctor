@@ -7,6 +7,7 @@
 //	parsers.go          pure text parsers (testable on any OS)
 //	inspect_windows.go  netstat + tasklist adapter
 //	inspect_linux.go    /proc adapter
+//	inspect_darwin.go   lsof adapter
 //	inspect_other.go    explicit "not implemented here" stub
 //
 // The shared layer is the contract: platform code returns whatever

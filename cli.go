@@ -14,6 +14,7 @@ type options struct {
 	json    bool   // machine-readable output instead of text
 	explain bool   // include each rule's explanation in the text report
 	help    bool   // print usage and stop
+	version bool   // print the version and stop
 	serve   bool   // host the local browser dashboard
 	dir     string // directory to scan; "" means the current directory
 }
@@ -29,6 +30,7 @@ Usage:
 Flags:
   --json     print one JSON document instead of text
   --explain  add how each rule decided, and what it did not inspect
+  --version  print the version and stop
   --help     show this message
 
 Dashboard:
@@ -60,6 +62,8 @@ func parseArgs(args []string) (options, error) {
 			opts.explain = true
 		case arg == "--help" || arg == "-h" || arg == "help":
 			opts.help = true
+		case arg == "--version" || arg == "-version":
+			opts.version = true
 		case strings.HasPrefix(arg, "-"):
 			// An unrecognized flag is never a directory name.
 			return options{}, fmt.Errorf("unknown flag %q", arg)

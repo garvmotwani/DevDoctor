@@ -20,9 +20,14 @@ import (
 	"devdoctor/internal/tools"
 )
 
-// Version is the single source of truth for the reported version,
-// used by both the text header and the JSON document.
-const Version = "0.1"
+// Version is the single source of truth for the reported version, used by the
+// text header, `--version` and the JSON document. It is a variable rather than
+// a constant so a release build can pin it from the tag:
+//
+//	go build -ldflags "-X main.Version=0.2.0" .
+//
+// A plain `go build` keeps the value below.
+var Version = "0.1"
 
 // Documented exit codes. Keeping them named makes the mapping in
 // exitCodeFor read like the README instead of like magic numbers.
@@ -72,6 +77,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if opts.help {
 		fmt.Fprint(stdout, usageText)
+		return exitOK
+	}
+	if opts.version {
+		// Answered before the path is resolved, so it works from any
+		// directory and costs no disk or process work.
+		fmt.Fprintf(stdout, "DevDoctor v%s\n", Version)
 		return exitOK
 	}
 
@@ -219,6 +230,10 @@ func collect(root string) (result, error) {
 	ports := checkPorts()
 
 	found := diagnostics.Run(rep, diagnostics.DefaultRules())
+	// The tool checks are themselves project evidence: the list was chosen from
+	// the project's marker files, so a missing required tool belongs in the
+	// diagnosis rather than only in the tools panel.
+	found = append(found, diagnostics.RunTools(foundTools, diagnostics.ToolRules())...)
 	found = append(found, diagnostics.RunPorts(ports, diagnostics.PortRules())...)
 	// Cross rules read both halves: a project fact plus what the machine is
 	// actually listening on. They run last so their notes sit after the

@@ -64,6 +64,55 @@ func addrPort(addr string) (int, bool) {
 	return port, true
 }
 
+// parseLsof reads the output of `lsof -nP -iTCP -sTCP:LISTEN` (macOS).
+//
+// Each row is one listening socket, with the address in the NAME column:
+//
+//	COMMAND   PID   USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+//	node    23976  garvm   23u  IPv4 0x1234567890abcdef      0t0  TCP 127.0.0.1:3000 (LISTEN)
+//	python  14232  garvm    5u  IPv6 0x1234567890abcdea      0t0  TCP [::1]:8000 (LISTEN)
+//
+// The columns are whitespace-separated and the device column is optional, so
+// the parser anchors on the protocol token and takes the address after it
+// rather than counting fields. A row is only accepted when the address yields
+// a valid port, which is what skips the header and any prose lsof prints.
+func parseLsof(out string) []Listener {
+	var listeners []Listener
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line) // also strips the trailing \r
+		if len(fields) < 5 {
+			continue
+		}
+		addrIdx := -1
+		for i, f := range fields {
+			if strings.EqualFold(f, "TCP") {
+				addrIdx = i
+				break
+			}
+		}
+		if addrIdx < 0 || addrIdx+1 >= len(fields) {
+			continue
+		}
+		port, ok := addrPort(fields[addrIdx+1])
+		if !ok {
+			continue
+		}
+		pid, err := strconv.Atoi(fields[1])
+		if err != nil || pid <= 0 {
+			// The port is still occupied even when lsof could not name
+			// an owner; keep it and let the evidence say so.
+			pid = 0
+		}
+		process := fields[0]
+		if pid == 0 {
+			// An unattributable socket has no owner name to trust.
+			process = ""
+		}
+		listeners = append(listeners, Listener{Port: port, Protocol: "tcp", PID: pid, Process: process})
+	}
+	return listeners
+}
+
 // parseTasklist reads `tasklist /FO CSV /NH` (Windows) into a
 // PID -> process name map. Each row is one process:
 //

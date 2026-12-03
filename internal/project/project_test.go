@@ -112,6 +112,53 @@ func TestScanPackageManagerFromLockfile(t *testing.T) {
 	}
 }
 
+func TestDeclaredPackageManager(t *testing.T) {
+	cases := []struct {
+		name       string
+		field      string
+		manager    string
+		recognized bool
+	}{
+		{"name with version", "pnpm@9.1.0", "pnpm", true},
+		{"name with version and hash", "yarn@4.1.0+sha512.abc", "yarn", true},
+		{"name alone", "bun", "bun", true},
+		{"whitespace", "  npm@10.2.0  ", "npm", true},
+		{"unknown manager", "corepack@0.29.4", "", false},
+		{"empty field", "", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rep := Report{Package: &PackageManifest{PackageManager: tc.field}}
+			got, ok := rep.DeclaredPackageManager()
+			if ok != tc.recognized || got != tc.manager {
+				t.Errorf("DeclaredPackageManager() with %q = (%q, %v), want (%q, %v)",
+					tc.field, got, ok, tc.manager, tc.recognized)
+			}
+		})
+	}
+
+	if _, ok := (Report{}).DeclaredPackageManager(); ok {
+		t.Error("a report without a manifest should declare nothing")
+	}
+}
+
+func TestPackageManagerWithholdsContradictedDeclaration(t *testing.T) {
+	rep := Report{
+		Present: map[string]bool{"package.json": true, "package-lock.json": true},
+		Package: &PackageManifest{PackageManager: "pnpm@9.1.0"},
+	}
+	if manager, ok := rep.PackageManager(); ok {
+		t.Errorf("PackageManager() = %q, want no answer while the declaration contradicts the lockfile", manager)
+	}
+
+	// The same declaration next to its own lockfile is the one case where
+	// naming a command is safe.
+	rep.Present = map[string]bool{"package.json": true, "pnpm-lock.yaml": true}
+	if manager, ok := rep.PackageManager(); !ok || manager != "pnpm" {
+		t.Errorf("PackageManager() = (%q, %v), want (pnpm, true)", manager, ok)
+	}
+}
+
 func TestScanNodeWithoutLockfileHasNoManager(t *testing.T) {
 	rep := scan(t, nodeProject)
 	wantLabels(t, rep, nil, []string{"package manager"})

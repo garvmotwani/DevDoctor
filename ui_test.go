@@ -79,6 +79,7 @@ func TestDiagnosticCategoryMapping(t *testing.T) {
 		{"SCRIPT-002", "node", "Node.js"},
 		{"PORT-001", "ports", "Ports"},
 		{"PROC-001", "ports", "Ports"},
+		{"TOOL-001", "tools", "Developer tools"},
 		{"GIT-001", "git", "Git"},
 		{"PY-001", "python", "Python"},
 		{"PKG-001", "project", "Project configuration"},
@@ -107,6 +108,7 @@ func TestDashboardHasFilterControls(t *testing.T) {
 		"security":     "Security",
 		"node":         "Node.js",
 		"ports":        "Ports",
+		"tools":        "Developer tools",
 		"git":          "Git",
 	} {
 		if !strings.Contains(html, `data-filter="`+key+`"`) {

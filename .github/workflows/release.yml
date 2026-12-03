@@ -1,0 +1,65 @@
+name: Release
+
+# Pushing a v* tag is the only thing that publishes a release, and every binary
+# is built from that exact commit. Create the tag after CI is green:
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release archives
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          check-latest: true
+      - name: Test the tagged commit
+        run: |
+          go vet ./...
+          go test ./...
+      - name: Build archives
+        # The version comes from the tag, so a released binary reports the
+        # version it was released as instead of the value checked into main.go.
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          for target in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            name="devdoctor_${version}_${os}_${arch}"
+            binary="devdoctor"
+            if [ "$os" = "windows" ]; then
+              binary="devdoctor.exe"
+            fi
+            mkdir -p "dist/${name}"
+            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -trimpath \
+              -ldflags "-s -w -X main.Version=${version}" \
+              -o "dist/${name}/${binary}" .
+            cp README.md "dist/${name}/"
+            if [ "$os" = "windows" ]; then
+              (cd dist && zip -qr "${name}.zip" "${name}")
+            else
+              tar -czf "dist/${name}.tar.gz" -C dist "${name}"
+            fi
+          done
+          (cd dist && sha256sum ./*.tar.gz ./*.zip > checksums.txt)
+          ls -l dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            --title "DevDoctor ${GITHUB_REF_NAME}" \
+            --generate-notes \
+            dist/*.tar.gz dist/*.zip dist/checksums.txt
