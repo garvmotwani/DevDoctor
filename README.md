@@ -20,10 +20,12 @@ suggested next step. It never executes a fix automatically.
 
 - **Local-first by design.** No project data leaves the machine; the dashboard
   binds only to `127.0.0.1`.
-- **Security-aware configuration checks.** `.env` values are discarded during
-  parsing, so they cannot appear in terminal output, JSON, or the dashboard. A
-  `.env` file that Git is not told to ignore is reported as a warning, because
-  an ordinary commit could publish it.
+- **Security visibility without reading secrets.** `.env` values are discarded
+  during parsing, so they cannot appear in terminal output, JSON, or the
+  dashboard. Files that Git is not told to ignore — `.env`, local env files and
+  private-key-shaped names — are reported as warnings, because an ordinary
+  commit could publish them. DevDoctor never reads file contents to look for
+  secrets, and never claims a vulnerability it cannot prove.
 - **Practical stack insight.** Detects Go, Node.js, Python, Docker, Git, common
   frameworks, package managers, and occupied development ports. Tool checks are
   scoped to the project: only the toolchains its own files require are looked
@@ -83,6 +85,7 @@ to test.
 | —     | Dashboard usability (filters, health summary) | done (tests included) |
 | —     | Go project support (`go.mod`, toolchain check) | done (tests included) |
 | —     | Declared database vs. listening port (`DB-001`) | done (tests included) |
+| —     | Security visibility (`SEC-001`–`SEC-004`) | done (tests included) |
 
 ## Commands
 
@@ -131,11 +134,11 @@ fetched.
   "2 warnings and 1 error need attention". Informational notes stay visible in
   their own count and are never described as problems.
 - **Filters.** `All`, `Warnings`, `Information`, `Dependencies`, `Environment`,
-  `Node.js`, `Ports`, `Git`, `Python`, `Go` and `Project configuration` narrow
-  the diagnosis list in the browser; `All` restores everything. Categories
-  come from diagnostic ID prefixes (`DEP-`/`DB-`, `ENV-`, `NODE-`/`SCRIPT-`,
-  `PORT-`/`PROC-`, `GIT-`, `PY-`, `GO-`, `PKG-`), so a rule's category is never
-  hand-written in the UI.
+  `Security`, `Node.js`, `Ports`, `Git`, `Python`, `Go` and
+  `Project configuration` narrow the diagnosis list in the browser; `All`
+  restores everything. Categories come from diagnostic ID prefixes
+  (`DEP-`/`DB-`, `ENV-`, `SEC-`, `NODE-`/`SCRIPT-`, `PORT-`/`PROC-`, `GIT-`,
+  `PY-`, `GO-`, `PKG-`), so a rule's category is never hand-written in the UI.
 - **Developer tools.** The tools panel lists only what the scanned project
   needs: a `go.mod` or top-level `.go` files check Go, `package.json` and the
   Node.js lockfiles check Node.js plus the package manager those lockfiles
@@ -196,6 +199,10 @@ offline:
 | `ENV-003`    | warning | a variable in `.env` is declared with an empty value                |
 | `ENV-004`    | warning | a `.env` line is not a `NAME=value` pair                            |
 | `ENV-005`    | warning | `.env` sits in a Git working tree that does not ignore it           |
+| `SEC-001`    | warning | `.env.example` carries a value for a credential-shaped name         |
+| `SEC-002`    | warning | a private-key-shaped file is not ignored by Git                     |
+| `SEC-003`    | warning | `.env.local` or another local env file is not ignored by Git        |
+| `SEC-004`    | info    | `package.json` declares no dependency vulnerability check           |
 | `DB-001`     | info    | a database client is declared but its default port is idle          |
 
 `SCRIPT-001` is a warning because there is no obvious way to run the project,
@@ -209,6 +216,34 @@ stays silent when either file cannot be read, so it never calls a `.env`
 unprotected without evidence. It carries no fix command: editing `.gitignore`
 is a file edit, which DevDoctor does not make. `ENV-002` reads `.env.example`
 and `.env` together, so it can only list a name that the example declares.
+
+### Security checks
+
+The `SEC-` rules report exposed configuration, not vulnerabilities. Each one
+states the fact it saw and nothing more:
+
+- `SEC-001` reads `.env.example` and lists credential-shaped names (`*SECRET*`,
+  `*TOKEN*`, `*PASSWORD*`, `*_KEY`, …) that hold something other than an
+  obvious placeholder. Example files are meant to be committed, so a real value
+  there is already shared; the fix is a placeholder plus rotating the value.
+- `SEC-002` lists private-key-shaped names at the project root (`.pem`, `.key`,
+  `.p12`, `.pfx`, `.jks`, `id_rsa`, `id_ed25519`, …) that the ignore files do
+  not cover. Names suggesting public material (`*cert*`, `*public*`, `*.pub`,
+  CA chains) are excluded, and no file contents are read.
+- `SEC-003` is `ENV-005` widened to `.env.local`, `.env.development`,
+  `.env.production` and `.env.staging`, which hold real values while
+  `.env.example` is the file meant to be shared.
+- `SEC-004` notes a Node.js project with no `audit` script and no audit tool
+  dependency, and suggests `<package manager> audit` only when one lockfile
+  identifies the manager. It is information: an audit usually runs in CI, and
+  the check itself needs an advisory database, which DevDoctor does not contact.
+
+That boundary is deliberate. Dependency CVEs, secret patterns inside source
+files and static analysis of code all need either the network or the file
+contents, and both are outside what this tool reads — so it says what it
+observed rather than guessing. `SEC-001`, `SEC-002` and `SEC-003` carry no fix
+command for the same reason: the remedy is a file edit or a key rotation at the
+provider, which DevDoctor never performs.
 
 ### Supported `engines.node` ranges
 

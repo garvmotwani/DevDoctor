@@ -25,6 +25,13 @@ type File struct {
 	Keys      []string // variable names, first-seen order, deduplicated
 	Empty     []string // names declared with no value (e.g. FOO= or FOO="")
 	Malformed []int    // 1-based line numbers that are not NAME=value
+
+	// Populated lists names whose value is present and does not look like a
+	// placeholder. The value is inspected and discarded, exactly as it is for
+	// Empty, so this is a shape rather than a copy: the report still has no
+	// field that could carry a secret. Rules use it to notice an example file
+	// that ships real-looking credentials.
+	Populated []string // names with a non-placeholder value
 }
 
 // Has reports whether name is declared in the file, with or without a
@@ -56,7 +63,8 @@ func (f *File) Has(name string) bool {
 // not parse this".
 func Parse(content []byte) File {
 	var f File
-	empty := map[string]bool{} // name -> whether its latest value was empty
+	empty := map[string]bool{}     // name -> whether its latest value was empty
+	populated := map[string]bool{} // name -> whether its latest value looked real
 	seen := map[string]bool{}
 
 	for i, raw := range strings.Split(string(content), "\n") {
@@ -86,12 +94,17 @@ func Parse(content []byte) File {
 		}
 		// Later declarations win, matching what dotenv loaders do.
 		empty[name] = value == ""
+		populated[name] = value != "" && !isPlaceholder(value)
 	}
 
-	// Derive Empty in key order so output is stable, not map order.
+	// Derive Empty and Populated in key order so output is stable, not map
+	// order.
 	for _, name := range f.Keys {
 		if empty[name] {
 			f.Empty = append(f.Empty, name)
+		}
+		if populated[name] {
+			f.Populated = append(f.Populated, name)
 		}
 	}
 	return f
@@ -124,6 +137,32 @@ func validName(name string) bool {
 				return false
 			}
 		default:
+			return false
+		}
+	}
+	return true
+}
+
+// isPlaceholder reports whether a value is obviously a stand-in rather than a
+// real credential: an angle-bracket template, a word like "changeme", or
+// filler such as "****". The check is deliberately generous in the
+// placeholder direction. Calling a template value a secret would produce a
+// false warning, while missing a real value only costs a finding nobody
+// needed.
+func isPlaceholder(v string) bool {
+	lower := strings.ToLower(v)
+	for _, marker := range []string{
+		"<", ">", "your", "changeme", "change_me", "change-me", "replace_me",
+		"placeholder", "example", "dummy", "notreal", "todo", "xxx", "...",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	// A value made of one repeated character ("****", "--------") is filler.
+	first := lower[0]
+	for i := 1; i < len(lower); i++ {
+		if lower[i] != first {
 			return false
 		}
 	}

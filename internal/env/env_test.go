@@ -106,6 +106,72 @@ func TestHasOnNilFile(t *testing.T) {
 	}
 }
 
+// TestParseRecordsPopulatedNames covers the shape SEC-001 needs: which names
+// carry something that is not an obvious placeholder. The values are still
+// inspected and dropped, never kept.
+func TestParseRecordsPopulatedNames(t *testing.T) {
+	cases := []struct {
+		name     string
+		content  string
+		wantKeys []string
+		wantPop  []string
+	}{
+		{
+			name:     "empty is not populated",
+			content:  "API_KEY=\n",
+			wantKeys: []string{"API_KEY"},
+		},
+		{
+			name:     "a real-looking value",
+			content:  "API_KEY=sk-live-abc123\n",
+			wantKeys: []string{"API_KEY"},
+			wantPop:  []string{"API_KEY"},
+		},
+		{
+			name:     "angle-bracket template",
+			content:  "API_KEY=<your-key>\n",
+			wantKeys: []string{"API_KEY"},
+		},
+		{
+			name:     "word placeholder",
+			content:  "TOKEN=changeme\nSECRET=placeholder\n",
+			wantKeys: []string{"TOKEN", "SECRET"},
+		},
+		{
+			name:     "repeated filler",
+			content:  "SECRET=****\n",
+			wantKeys: []string{"SECRET"},
+		},
+		{
+			name:     "example host is a placeholder",
+			content:  "SITE_URL=https://example.com\n",
+			wantKeys: []string{"SITE_URL"},
+		},
+		{
+			name:     "last declaration wins",
+			content:  "TOKEN=real-looking\nTOKEN=\n",
+			wantKeys: []string{"TOKEN"},
+		},
+		{
+			name:     "ordinary configuration is still populated",
+			content:  "PORT=8000\nMODE=development\n",
+			wantKeys: []string{"PORT", "MODE"},
+			wantPop:  []string{"PORT", "MODE"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Parse([]byte(tc.content))
+			if !slices.Equal(got.Keys, tc.wantKeys) {
+				t.Errorf("Keys = %v, want %v", got.Keys, tc.wantKeys)
+			}
+			if !slices.Equal(got.Populated, tc.wantPop) {
+				t.Errorf("Populated = %v, want %v", got.Populated, tc.wantPop)
+			}
+		})
+	}
+}
+
 func TestParseFS(t *testing.T) {
 	fsys := fstest.MapFS{
 		"app/.env": &fstest.MapFile{Data: []byte("A=1\nB=\n")},

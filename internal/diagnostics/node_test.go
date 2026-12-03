@@ -174,7 +174,7 @@ func TestNewNodeRulesKeepDefaultOrder(t *testing.T) {
 	for _, d := range got {
 		ids = append(ids, d.ID)
 	}
-	if want := "NODE-001,SCRIPT-002,DEP-001,GIT-001"; strings.Join(ids, ",") != want {
+	if want := "NODE-001,SCRIPT-002,DEP-001,GIT-001,SEC-004"; strings.Join(ids, ",") != want {
 		t.Errorf("order = %v, want %s", ids, want)
 	}
 }

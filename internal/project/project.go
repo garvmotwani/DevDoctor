@@ -67,6 +67,11 @@ type Report struct {
 	// file contents.
 	GoFiles int
 
+	// KeyFiles lists top-level entries whose name looks like private key
+	// material. Only file names are kept: a key's contents are never read,
+	// so nothing from one can reach a report.
+	KeyFiles []string
+
 	// IgnorePatterns is the pattern text of the project's Git ignore files,
 	// in the order Git applies it: .git/info/exclude first, then .gitignore.
 	// Only pattern lines are kept, and they are never printed: the question
@@ -231,6 +236,12 @@ var markers = []marker{
 	// Environment files
 	{relPath: ".env", label: ".env"},
 	{relPath: ".env.example", label: ".env.example"},
+	// Local environment files hold real values, unlike the example, so their
+	// presence is recorded for the rules that ask whether Git ignores them.
+	{relPath: ".env.local", label: ".env.local"},
+	{relPath: ".env.development", label: ".env.development"},
+	{relPath: ".env.production", label: ".env.production"},
+	{relPath: ".env.staging", label: ".env.staging"},
 	// Python virtual environment directories
 	{relPath: ".venv", label: ".venv"},
 	{relPath: "venv", label: "venv"},
@@ -303,19 +314,28 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 		return Report{Root: root}, fmt.Errorf("read project root %q: %w", root, err)
 	}
 	goFiles := 0
+	var keyFiles []string
 	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") {
+		if entry.IsDir() {
+			continue
+		}
+		if strings.HasSuffix(entry.Name(), ".go") {
 			goFiles++
 		}
+		if keyMaterial(entry.Name()) {
+			keyFiles = append(keyFiles, entry.Name())
+		}
 	}
+	sort.Strings(keyFiles)
 
 	// Nothing matched is itself a useful finding, not an error.
 	if len(found) == 0 {
 		return Report{
-			Root:    root,
-			Present: present,
-			Facts:   []Fact{{Label: "plain directory", Detail: "no recognizable project files"}},
-			GoFiles: goFiles,
+			Root:     root,
+			Present:  present,
+			Facts:    []Fact{{Label: "plain directory", Detail: "no recognizable project files"}},
+			GoFiles:  goFiles,
+			KeyFiles: keyFiles,
 		}, nil
 	}
 
@@ -453,10 +473,35 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 		PackageErr:       packageErr,
 		GoModule:         goModule,
 		GoFiles:          goFiles,
+		KeyFiles:         keyFiles,
 		IgnorePatterns:   ignorePatterns,
 		IgnoreIncomplete: ignoreIncomplete,
 		Facts:            facts,
 	}, nil
+}
+
+// keyMaterial reports whether a file name looks like private key material:
+// a key/certificate-store extension, or one of the conventional SSH private
+// key names. Names that suggest a public half (a certificate, a CA bundle, a
+// "*.pub" file) are excluded, because a public certificate in a repository is
+// ordinary and calling it a leaked key would be a claim the name cannot
+// support.
+func keyMaterial(name string) bool {
+	lower := strings.ToLower(name)
+	for _, marker := range []string{"public", "cert", "chain", "trust", ".pub"} {
+		if strings.Contains(lower, marker) {
+			return false
+		}
+	}
+	switch path.Ext(lower) {
+	case ".pem", ".key", ".p12", ".pfx", ".pkcs12", ".jks", ".keystore", ".ppk":
+		return true
+	}
+	switch lower {
+	case "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519":
+		return true
+	}
+	return false
 }
 
 // readIgnoreFile returns the patterns in one Git ignore file and whether that

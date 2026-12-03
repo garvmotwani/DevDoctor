@@ -27,6 +27,10 @@ func DefaultRules() []Rule {
 		missingEnvKeys,
 		emptyEnvVariables,
 		malformedEnvLines,
+		envExampleHasValues,
+		keyMaterialAtRoot,
+		localEnvFilesNotIgnored,
+		missingDependencyAudit,
 	}
 }
 
@@ -242,6 +246,164 @@ func malformedEnvLines(rep project.Report) []Diagnostic {
 		Title:       "Malformed lines in .env",
 		Description: "These lines are not NAME=value pairs, so most loaders ignore them and the variables they were meant to set stay unset. Line contents are not shown because a malformed line may contain a secret.",
 		Evidence:    fmt.Sprintf("Could not parse: %s", strings.Join(lines, ", ")),
+	}}
+}
+
+// credentialName reports whether a variable name describes a credential
+// rather than ordinary configuration. The test is on the name only, which is
+// why SEC-001 states what it observed instead of claiming a value is secret.
+func credentialName(name string) bool {
+	upper := strings.ToUpper(name)
+	for _, marker := range []string{
+		"SECRET", "TOKEN", "PASSWORD", "PASSWD", "APIKEY", "API_KEY",
+		"PRIVATE", "CREDENTIAL", "SIGNING",
+	} {
+		if strings.Contains(upper, marker) {
+			return true
+		}
+	}
+	return upper == "KEY" || strings.HasSuffix(upper, "_KEY")
+}
+
+// envExampleHasValues implements SEC-001: the example environment file is
+// meant to be committed, but it carries values for credential-shaped names.
+//
+// Values themselves are never kept, so the rule cannot say a value is secret;
+// it says what is provable — a non-placeholder value exists in a file designed
+// to be shared. Severity is a warning because an example file is normally the
+// one env file that reaches a repository, and a real value there is already
+// public to everyone with access.
+func envExampleHasValues(rep project.Report) []Diagnostic {
+	if rep.EnvExample == nil {
+		return nil
+	}
+	var names []string
+	for _, name := range rep.EnvExample.Populated {
+		if credentialName(name) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return []Diagnostic{{
+		ID:       "SEC-001",
+		Severity: SeverityWarning,
+		Title:    ".env.example holds credential-shaped values",
+		Description: "An example environment file is written to be committed and shared, so any value in it is readable by everyone with access to the repository. " +
+			"These variables are named like credentials and hold something other than an obvious placeholder. " +
+			"If any value is real, replace it with a placeholder such as <your-key> and treat the value as exposed: " +
+			"Git keeps it in the history even after the file changes, so rotate it at the provider.",
+		Evidence: fmt.Sprintf(".env.example holds a value for: %s.", strings.Join(names, ", ")),
+		// No SuggestedFix: replacing values is a file edit, and rotation
+		// happens at the provider. DevDoctor only describes both.
+	}}
+}
+
+// keyMaterialAtRoot implements SEC-002: a key-shaped file sits at the project
+// root in a Git working tree that does not ignore it. Only names are known, so
+// the rule reports the exposure it can prove and leaves the "is it really a
+// private key?" judgement to the person who can open the file.
+func keyMaterialAtRoot(rep project.Report) []Diagnostic {
+	if len(rep.KeyFiles) == 0 || !rep.Present[".git"] || rep.IgnoreIncomplete {
+		return nil
+	}
+	var exposed []string
+	for _, name := range rep.KeyFiles {
+		if !rep.Ignores(name) {
+			exposed = append(exposed, name)
+		}
+	}
+	if len(exposed) == 0 {
+		return nil
+	}
+	return []Diagnostic{{
+		ID:       "SEC-002",
+		Severity: SeverityWarning,
+		Title:    "Key-shaped file is not ignored by Git",
+		Description: "These files sit at the project root and are named like private keys or certificate stores, and the project's Git ignore files do not cover them, " +
+			"so an ordinary commit can publish them. DevDoctor read the file names only, never their contents. " +
+			"If a file holds a private key, move it out of the repository, add it to .gitignore and rotate the key: " +
+			"a commit would keep it in the history even after the file is ignored.",
+		Evidence: fmt.Sprintf("Key-shaped names at the project root, not ignored by Git: %s.", strings.Join(exposed, ", ")),
+		// No SuggestedFix: relocating a key is a file move, and DevDoctor
+		// never edits or moves project files.
+	}}
+}
+
+// localEnvFiles are the env files that hold real local values. .env.example is
+// deliberately absent: it is the file meant to be shared.
+var localEnvFiles = []string{".env.local", ".env.development", ".env.production", ".env.staging"}
+
+// localEnvFilesNotIgnored implements SEC-003: ENV-005 widened to the sibling
+// files frameworks load. The same evidence rules apply — silence when an
+// ignore file could not be read, because "not ignored" would then be a claim
+// without evidence.
+func localEnvFilesNotIgnored(rep project.Report) []Diagnostic {
+	if !rep.Present[".git"] || rep.IgnoreIncomplete {
+		return nil
+	}
+	var exposed []string
+	for _, name := range localEnvFiles {
+		if rep.Present[name] && !rep.Ignores(name) {
+			exposed = append(exposed, name)
+		}
+	}
+	if len(exposed) == 0 {
+		return nil
+	}
+	return []Diagnostic{{
+		ID:       "SEC-003",
+		Severity: SeverityWarning,
+		Title:    "Local environment files are not ignored by Git",
+		Description: "These environment files hold real local values, unlike .env.example, and this Git working tree is not told to ignore them. " +
+			"A commit that adds every file can publish the secrets in them, and anything already committed stays in the repository's history. " +
+			"Add them to .gitignore and rotate any value that was committed.",
+		Evidence: fmt.Sprintf("Present but not ignored: %s.", strings.Join(exposed, ", ")),
+		// No SuggestedFix: editing .gitignore is a file edit.
+	}}
+}
+
+// auditTools are declared dependencies that already run a vulnerability audit,
+// so SEC-004 stays quiet when one is present.
+var auditTools = []string{"audit-ci", "better-npm-audit", "npm-audit-resolver", "osv-scanner", "snyk"}
+
+// missingDependencyAudit implements SEC-004: a Node.js project declares
+// dependencies but nothing that checks them against published advisories.
+//
+// Information only, and not a fault: dependency audits usually live in CI, and
+// the audit itself needs an advisory database, which this offline tool cannot
+// consult. The rule names the gap instead of pretending to scan for CVEs.
+func missingDependencyAudit(rep project.Report) []Diagnostic {
+	if rep.Package == nil {
+		return nil
+	}
+	if rep.Package.HasScript("audit") {
+		return nil
+	}
+	for _, dep := range rep.Package.Dependencies {
+		for _, tool := range auditTools {
+			if dep == tool {
+				return nil
+			}
+		}
+	}
+	fix := ""
+	if manager, ok := rep.PackageManager(); ok {
+		fix = manager + " audit"
+	}
+	description := "This Node.js project declares dependencies but no audit script, so nothing in the project checks them against published vulnerability reports. " +
+		"A dependency audit needs an advisory database, which DevDoctor cannot reach offline, so this is the one security check it reports as a gap rather than performing."
+	if fix == "" {
+		description += " DevDoctor could not identify one package manager safely, so it is not suggesting a command."
+	}
+	return []Diagnostic{{
+		ID:           "SEC-004",
+		Severity:     SeverityInfo,
+		Title:        "No dependency vulnerability check declared",
+		Description:  description,
+		Evidence:     "package.json exists; no \"audit\" script and no known audit tool is declared.",
+		SuggestedFix: fix,
 	}}
 }
 

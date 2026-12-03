@@ -157,6 +157,7 @@ type diagnosticCategory struct {
 var (
 	categoryDependencies = diagnosticCategory{Key: "dependencies", Label: "Dependencies"}
 	categoryEnvironment  = diagnosticCategory{Key: "environment", Label: "Environment"}
+	categorySecurity     = diagnosticCategory{Key: "security", Label: "Security"}
 	categoryNode         = diagnosticCategory{Key: "node", Label: "Node.js"}
 	categoryPorts        = diagnosticCategory{Key: "ports", Label: "Ports"}
 	categoryGit          = diagnosticCategory{Key: "git", Label: "Git"}
@@ -180,6 +181,8 @@ func categoryForID(id string) diagnosticCategory {
 		return categoryDependencies
 	case "ENV":
 		return categoryEnvironment
+	case "SEC":
+		return categorySecurity
 	case "NODE", "SCRIPT":
 		return categoryNode
 	case "PORT", "PROC":
@@ -207,6 +210,7 @@ func dashboardFilters() []filterView {
 		{Key: "information", Label: "Information"},
 		{Key: "dependencies", Label: "Dependencies"},
 		{Key: "environment", Label: "Environment"},
+		{Key: "security", Label: "Security"},
 		{Key: "node", Label: "Node.js"},
 		{Key: "ports", Label: "Ports"},
 		{Key: "git", Label: "Git"},

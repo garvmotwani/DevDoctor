@@ -309,6 +309,45 @@ func TestScanEmptyDirectory(t *testing.T) {
 	)
 }
 
+// TestScanCollectsKeyShapedFiles covers the evidence SEC-002 needs: the names
+// of private-key-shaped files at the root, and nothing from inside them.
+func TestScanCollectsKeyShapedFiles(t *testing.T) {
+	const body = "not a real key body"
+	rep := scan(t, map[string]string{
+		"fakeDir/.git/HEAD":  "ref: refs/heads/main\n",
+		"fakeDir/server.pem": body,
+		"fakeDir/id_rsa":     body,
+		"fakeDir/client.key": body,
+		"fakeDir/cert.pem":   body, // public certificate
+		"fakeDir/public.pem": body,
+		"fakeDir/id_rsa.pub": body, // public half
+		"fakeDir/notes.txt":  "plain file\n",
+	})
+	if got, want := strings.Join(rep.KeyFiles, ","), "client.key,id_rsa,server.pem"; got != want {
+		t.Errorf("KeyFiles = %q, want %q", got, want)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", rep), body) {
+		t.Errorf("key file contents leaked into the report: %+v", rep.KeyFiles)
+	}
+}
+
+func TestScanRecordsLocalEnvFilesNamesOnly(t *testing.T) {
+	rep := scan(t, map[string]string{
+		"fakeDir/.env.local":      "TOKEN=abc123\n",
+		"fakeDir/.env.production": "TOKEN=abc123\n",
+	})
+	for _, name := range []string{".env.local", ".env.production"} {
+		if !rep.Present[name] {
+			t.Errorf("expected %s to be recorded as present", name)
+		}
+	}
+	// Sibling env files are evidence, not configuration DevDoctor parses.
+	if rep.Env != nil {
+		t.Errorf(".env should stay nil, got %+v", rep.Env)
+	}
+	wantLabels(t, rep, []string{".env.local", ".env.production"}, nil)
+}
+
 func TestScanRejectsMissingRoot(t *testing.T) {
 	// A root that does not exist at all is an error — distinct from a
 	// root that exists but contains no recognizable project files.

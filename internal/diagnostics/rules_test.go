@@ -352,6 +352,192 @@ func TestEnvFileNotIgnored(t *testing.T) {
 	}
 }
 
+// gitRepo builds a report for a Git working tree with the given ignore
+// patterns, which is the evidence SEC-002 and SEC-003 read.
+func gitRepo(present []string, patterns ...string) project.Report {
+	m := map[string]bool{".git": true, ".gitignore": true}
+	for _, p := range present {
+		m[p] = true
+	}
+	return project.Report{Present: m, IgnorePatterns: patterns}
+}
+
+func TestSecExampleCredentials(t *testing.T) {
+	cases := []struct {
+		name    string
+		example *env.File
+		want    bool
+		wantTxt string
+	}{
+		{"no example file", nil, false, ""},
+		{"keys without values", &env.File{Keys: []string{"API_KEY"}}, false, ""},
+		{
+			name:    "credential-shaped name with a value",
+			example: &env.File{Keys: []string{"API_KEY"}, Populated: []string{"API_KEY"}},
+			want:    true,
+			wantTxt: "API_KEY",
+		},
+		{
+			name:    "value for an ordinary name is not a credential",
+			example: &env.File{Keys: []string{"PORT"}, Populated: []string{"PORT"}},
+			want:    false,
+		},
+		{
+			name:    "_KEY suffix counts",
+			example: &env.File{Populated: []string{"SIGNING_KEY"}},
+			want:    true,
+			wantTxt: "SIGNING_KEY",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := envExampleHasValues(envReport(nil, tc.example))
+			if !tc.want {
+				wantNone(t, got)
+				return
+			}
+			// No fix: replacing values is a file edit plus rotation at the
+			// provider, neither of which DevDoctor performs.
+			wantOne(t, got, "SEC-001", SeverityWarning, "")
+			if !strings.Contains(got[0].Evidence, tc.wantTxt) {
+				t.Errorf("Evidence = %q, want it to mention %q", got[0].Evidence, tc.wantTxt)
+			}
+		})
+	}
+}
+
+func TestSecKeyMaterialAtRoot(t *testing.T) {
+	// keyRepo is gitRepo plus the scanner's key-file evidence.
+	keyRepo := func(files []string, patterns ...string) project.Report {
+		rep := gitRepo(nil, patterns...)
+		rep.KeyFiles = files
+		for _, f := range files {
+			rep.Present[f] = true
+		}
+		return rep
+	}
+	cases := []struct {
+		name string
+		rep  project.Report
+		want bool
+	}{
+		{"unignored key", keyRepo([]string{"id_rsa"}, "node_modules"), true},
+		{"ignored key", keyRepo([]string{"id_rsa"}, "id_rsa"), false},
+		{"glob ignores the key", keyRepo([]string{"server.pem"}, "*.pem"), false},
+		{"not a Git repository", project.Report{Present: map[string]bool{}, KeyFiles: []string{"id_rsa"}}, false},
+		{"no key-shaped files", gitRepo(nil, "node_modules"), false},
+		{
+			name: "ignore file unreadable",
+			rep: project.Report{
+				Present:          map[string]bool{".git": true, ".gitignore": true, "id_rsa": true},
+				KeyFiles:         []string{"id_rsa"},
+				IgnoreIncomplete: true,
+			},
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := keyMaterialAtRoot(tc.rep)
+			if !tc.want {
+				wantNone(t, got)
+				return
+			}
+			wantOne(t, got, "SEC-002", SeverityWarning, "")
+			if !strings.Contains(got[0].Evidence, "id_rsa") {
+				t.Errorf("Evidence = %q, want the file name", got[0].Evidence)
+			}
+		})
+	}
+}
+
+func TestSecLocalEnvFilesNotIgnored(t *testing.T) {
+	cases := []struct {
+		name    string
+		rep     project.Report
+		want    bool
+		wantTxt string
+	}{
+		{"unignored local env", gitRepo([]string{".env.local"}, "node_modules"), true, ".env.local"},
+		{"ignored by glob", gitRepo([]string{".env.local"}, ".env*"), false, ""},
+		{"ignored exactly", gitRepo([]string{".env.production"}, ".env.production"), false, ""},
+		{"the example file is meant to be shared", gitRepo([]string{".env.example"}, "node_modules"), false, ""},
+		{"not a Git repository", project.Report{Present: map[string]bool{".env.local": true}}, false, ""},
+		{
+			name: "ignore file unreadable",
+			rep: project.Report{
+				Present:          map[string]bool{".git": true, ".env.local": true},
+				IgnoreIncomplete: true,
+			},
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := localEnvFilesNotIgnored(tc.rep)
+			if !tc.want {
+				wantNone(t, got)
+				return
+			}
+			wantOne(t, got, "SEC-003", SeverityWarning, "")
+			if !strings.Contains(got[0].Evidence, tc.wantTxt) {
+				t.Errorf("Evidence = %q, want it to mention %q", got[0].Evidence, tc.wantTxt)
+			}
+		})
+	}
+}
+
+func TestSecLocalEnvFilesGroupsNames(t *testing.T) {
+	rep := gitRepo([]string{".env.local", ".env.production"}, "node_modules")
+	got := localEnvFilesNotIgnored(rep)
+	wantOne(t, got, "SEC-003", SeverityWarning, "")
+	for _, name := range []string{".env.local", ".env.production"} {
+		if !strings.Contains(got[0].Evidence, name) {
+			t.Errorf("Evidence = %q, want it to mention %q", got[0].Evidence, name)
+		}
+	}
+}
+
+func TestSecMissingDependencyAudit(t *testing.T) {
+	pkg := func(scripts, deps []string) project.Report {
+		return project.Report{
+			Present: map[string]bool{"package.json": true},
+			Package: &project.PackageManifest{Scripts: scripts, Dependencies: deps},
+		}
+	}
+	cases := []struct {
+		name string
+		rep  project.Report
+		want bool
+		fix  string
+	}{
+		{"audit script declared", pkg([]string{"audit"}, []string{"react"}), false, ""},
+		{"audit tool declared", pkg(nil, []string{"audit-ci"}), false, ""},
+		{"no audit, no lockfile", pkg(nil, []string{"react"}), true, ""},
+		{
+			name: "one lockfile names the command",
+			rep: project.Report{
+				Present: map[string]bool{"package.json": true, "package-lock.json": true},
+				Package: &project.PackageManifest{},
+			},
+			want: true,
+			fix:  "npm audit",
+		},
+		{"no manifest", project.Report{}, false, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := missingDependencyAudit(tc.rep)
+			if !tc.want {
+				wantNone(t, got)
+				return
+			}
+			// Info: an audit in CI leaves nothing to fix in the project.
+			wantOne(t, got, "SEC-004", SeverityInfo, tc.fix)
+		})
+	}
+}
+
 func TestRunAppliesRulesInOrder(t *testing.T) {
 	// Fires all the Phase 4 rules; output order must be rule order.
 	rep := report("package.json", "requirements.txt")
