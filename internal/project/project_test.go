@@ -316,6 +316,28 @@ func TestScanReadsGitIgnorePatterns(t *testing.T) {
 	}
 }
 
+// TestIgnoresDirHonoursDirectoryPatterns keeps the installed-directory rule
+// honest: `node_modules/` is a directory-only pattern, so it covers the
+// directory and still does not cover a file of the same name.
+func TestIgnoresDirHonoursDirectoryPatterns(t *testing.T) {
+	rep := scan(t, map[string]string{
+		"fakeDir/.git/config": "[core]\n",
+		"fakeDir/.gitignore":  "node_modules/\nbuild/\n",
+	})
+	if !rep.IgnoresDir("node_modules") {
+		t.Error("expected node_modules/ to ignore the node_modules directory")
+	}
+	if !rep.IgnoresDir("build") {
+		t.Error("expected build/ to ignore the build directory")
+	}
+	if rep.Ignores("node_modules") {
+		t.Error("a directory-only pattern must not claim a file is ignored")
+	}
+	if rep.IgnoresDir("src") {
+		t.Error("expected src NOT to be ignored")
+	}
+}
+
 func TestScanReadsGitInfoExclude(t *testing.T) {
 	rep := scan(t, map[string]string{
 		"fakeDir/.git/info/exclude": ".env\n",

@@ -126,6 +126,44 @@ func TestGoSourcesWithoutModule(t *testing.T) {
 	}
 }
 
+func TestGoModuleWithoutSum(t *testing.T) {
+	// goSumReport is a module that requires at least one dependency, unless
+	// requires is false; extra paths are added to Present.
+	goSumReport := func(requires bool, extra ...string) project.Report {
+		rep := project.Report{
+			Present:  map[string]bool{"go.mod": true},
+			GoModule: &project.GoModule{Module: "example.com/demo", Version: "1.22", Requires: requires},
+		}
+		for _, p := range extra {
+			rep.Present[p] = true
+		}
+		return rep
+	}
+	cases := []struct {
+		name string
+		rep  project.Report
+		want bool
+	}{
+		{"requires without go.sum", goSumReport(true), true},
+		{"requires with go.sum", goSumReport(true, "go.sum"), false},
+		// A vendored module builds from vendor/modules.txt and never
+		// consults go.sum, so calling it incomplete would be wrong.
+		{"vendored module without go.sum", goSumReport(true, "vendor"), false},
+		{"no requirements", goSumReport(false), false},
+		{"no go.mod", project.Report{Present: map[string]bool{}}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := goModuleWithoutSum(tc.rep)
+			if !tc.want {
+				wantNone(t, got)
+				return
+			}
+			wantOne(t, got, "GO-003", SeverityWarning, "go mod tidy")
+		})
+	}
+}
+
 func TestParseGoVersion(t *testing.T) {
 	cases := []struct {
 		in   string

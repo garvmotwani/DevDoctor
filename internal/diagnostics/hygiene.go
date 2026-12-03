@@ -1,0 +1,110 @@
+package diagnostics
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/garvmotwani/DevDoctor/internal/project"
+)
+
+// dockerfileNames are the files that give a directory a Docker build context.
+// A .dockerignore applies to that context, so it is only meaningful next to one
+// of them.
+var dockerfileNames = []string{"Dockerfile", "docker-compose.yml", "compose.yml", "compose.yaml"}
+
+// missingDockerIgnore implements DOCKER-001: a Docker build lives here but no
+// .dockerignore filters what is sent to the daemon.
+//
+// Only presence is checked. The rule does not read the Dockerfile's COPY lines,
+// so it cannot say whether a given file ends up in an image; it says what is
+// certain — without a .dockerignore, every file in the directory is part of the
+// build context. That is a warning only when a local env file is part of it,
+// because then a secret reaches the daemon and a broad COPY can bake it into a
+// layer. Otherwise it is information about build size and cache churn.
+func missingDockerIgnore(rep project.Report) []Diagnostic {
+	files := presentOf(rep, dockerfileNames...)
+	if len(files) == 0 || rep.Present[".dockerignore"] {
+		return nil
+	}
+
+	// The files whose presence turns a large context into an exposure risk.
+	secrets := presentOf(rep, append([]string{".env"}, localEnvFiles...)...)
+
+	severity := SeverityInfo
+	title := "Docker build context is not filtered"
+	description := "This directory has "
+	if len(files) == 1 {
+		description += files[0]
+	} else {
+		description += strings.Join(files, ", ")
+	}
+	description += " but no .dockerignore, so Docker sends every file here to the build daemon as the build context. " +
+		"That makes builds slower and invalidates the cache whenever an unrelated local file changes."
+	evidence := fmt.Sprintf("%s exists; .dockerignore does not exist.", strings.Join(files, ", "))
+
+	if len(secrets) > 0 {
+		severity = SeverityWarning
+		description += " " + strings.Join(secrets, ", ") +
+			" is part of that context too, so any COPY instruction that takes the directory can put local " +
+			"configuration into an image layer. DevDoctor read file names only, not the values."
+		evidence += " Local env files in the build context: " + strings.Join(secrets, ", ") + "."
+	}
+
+	return []Diagnostic{{
+		ID: "DOCKER-001",
+		Explanation: "The rule checks that a Docker file exists and that .dockerignore does not. " +
+			"It never reads the Dockerfile, so it cannot tell whether an image actually copies a given file; " +
+			"the warning is about what the build context provably contains, not about what the image ends up holding. " +
+			"A compose file without a Dockerfile is reported as information only, because the context may be built elsewhere.",
+		Severity:    severity,
+		Title:       title,
+		Description: description,
+		Evidence:    evidence,
+		// No SuggestedFix: writing .dockerignore is a file creation, and
+		// which paths a project wants excluded is its author's decision.
+	}}
+}
+
+// installedDirs are the directories a package manager fills with third-party
+// code. They are reproducible from the manifest, so committing them is never
+// intended.
+var installedDirs = []string{"node_modules", ".venv", "venv"}
+
+// installedDirsNotIgnored implements GIT-002: a Git working tree contains an
+// installed-dependency directory that its ignore files do not cover.
+//
+// Warning, because the consequence is permanent: an ordinary `git add -A` puts
+// tens of thousands of files into a commit, and once they are in the history
+// they stay there. Like the other ignore rules it reads only pattern lines and
+// stays silent when an ignore file could not be read.
+func installedDirsNotIgnored(rep project.Report) []Diagnostic {
+	if !rep.Present[".git"] || rep.IgnoreIncomplete {
+		return nil
+	}
+	var exposed []string
+	for _, dir := range installedDirs {
+		// IgnoresDir, not Ignores: `node_modules/` is a directory-only
+		// pattern and must count as covering the directory.
+		if rep.Present[dir] && !rep.IgnoresDir(dir) {
+			exposed = append(exposed, dir)
+		}
+	}
+	if len(exposed) == 0 {
+		return nil
+	}
+	return []Diagnostic{{
+		ID: "GIT-002",
+		Explanation: "The rule checks whether the installed-dependency directories exist and asks the project's Git ignore files whether they are covered, " +
+			"honouring directory-only patterns such as node_modules/. " +
+			"No Git command is run and the repository index is not read, so it reports what the ignore files declare, not what is already committed. " +
+			"It stays silent when an ignore file cannot be read.",
+		Severity: SeverityWarning,
+		Title:    "Installed dependency directories are not ignored by Git",
+		Description: "These directories hold downloaded third-party code that is rebuilt from the manifest, and this Git working tree is not told to ignore them. " +
+			"A commit that adds every file copies all of it into the repository, where it stays in the history and makes every clone larger. " +
+			"If they were committed already, ignoring them now stops only new commits.",
+		Evidence: fmt.Sprintf("Present in a Git working tree, not ignored: %s.", strings.Join(exposed, ", ")),
+		// No SuggestedFix: editing .gitignore is a file change, and removing
+		// files from history is the author's decision.
+	}}
+}

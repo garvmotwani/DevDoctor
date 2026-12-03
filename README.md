@@ -250,9 +250,10 @@ compare them with a fixed list of client libraries.
 
 For Go projects, only the `module` and `go` directives are read from `go.mod`,
 and they appear as `Go module — github.com/you/project` and `Go version — 1.22`.
-Requirements, `replace` directives and `go.sum` entries are never parsed or
-stored: no current rule needs them, and none of that evidence can leak into a
-report.
+A `require` directive is reduced to a single yes/no answer — whether the module
+requires anything at all — and the required module paths and versions are
+dropped. `replace` directives and `go.sum` entries are never parsed or stored,
+and none of that evidence can leak into a report.
 
 ## Project health checks
 
@@ -271,8 +272,11 @@ offline:
 | `NODE-002`   | info    | `engines.node` uses a range shape DevDoctor does not evaluate       |
 | `GO-001`     | warning | the installed Go is older than the `go` directive in `go.mod`       |
 | `GO-002`     | info    | `.go` files at the top level but no `go.mod`                        |
+| `GO-003`     | warning | `go.mod` requires modules but `go.sum` is missing                   |
 | `PY-001`     | info    | a Python dependency file exists but no virtual environment          |
 | `GIT-001`    | info    | project files exist but no Git repository contains the directory    |
+| `GIT-002`    | warning | `node_modules` or a virtual environment is not ignored by Git       |
+| `DOCKER-001` | info    | a Docker file exists but no `.dockerignore`                         |
 | `ENV-001`    | warning | an example env file exists but `.env` does not                      |
 | `ENV-002`    | warning | a variable declared in the example env file is missing from `.env`  |
 | `ENV-003`    | warning | a variable in `.env` is declared with an empty value                |
@@ -317,7 +321,21 @@ name at any depth, one with a separator is anchored where its file lives, and
 a pattern written for another directory cannot hide a file here. The project
 facts say where the repository root is when it is above the scanned
 directory, and anything DevDoctor cannot interpret is treated as not ignoring,
-so a blind spot never becomes a warning.
+so a blind spot never becomes a warning. Directory-only patterns (`node_modules/`)
+are honoured when the question is about a directory, which is what `GIT-002`
+asks: an installed-dependency directory (`node_modules`, `.venv`, `venv`) that
+the ignore files do not cover would be copied into the repository by an
+ordinary `git add -A`, and files stay in the history once committed. Like the
+other ignore rules, it reads pattern lines only and says nothing when an ignore
+file could not be read.
+
+`DOCKER-001` is about the build context. Without a `.dockerignore`, Docker sends
+every file in the directory to the daemon, so the finding is information about
+build size and cache churn — and a warning when a local env file is part of that
+context, because a `COPY` that takes the directory can then put local
+configuration into an image layer. The rule never reads the `Dockerfile`, so it
+does not claim an image contains a given file; it reports what the context
+provably holds.
 
 ### Suppressing a rule
 
@@ -403,6 +421,12 @@ in the report, so the rule executes nothing. Directives that are not plain
 numbers (`1.24rc1`) are not evaluated rather than guessed at, and `GO-002`
 reports loose top-level `.go` files without a module as information: a scratch
 program is legitimate, but Go commands there behave differently than expected.
+`GO-003` warns when `go.mod` requires modules but the module root has no
+`go.sum`: Go verifies module checksums against that file and fails with
+"missing go.sum entry" once the module cache is cold, which is exactly what a
+fresh clone or a CI container starts with. A module with no requirements has
+nothing to record, and a vendored module builds from `vendor/modules.txt`
+without consulting `go.sum`, so both stay quiet.
 
 ### Declared databases
 

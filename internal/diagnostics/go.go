@@ -100,6 +100,37 @@ func goToolchainOlderThanModule(rep project.Report) []Diagnostic {
 	}}
 }
 
+// goModuleWithoutSum implements GO-003: go.mod requires at least one module
+// but go.sum is absent.
+//
+// Warning, because Go verifies downloaded modules against go.sum and refuses to
+// build with "missing go.sum entry" once the module cache is cold — the exact
+// situation a fresh clone or a CI container is in. The rule stays silent for a
+// module with no requirements (nothing to record) and for a vendored module,
+// which builds from vendor/modules.txt and never consults go.sum.
+func goModuleWithoutSum(rep project.Report) []Diagnostic {
+	if rep.GoModule == nil || !rep.GoModule.Requires {
+		return nil
+	}
+	if rep.Present["go.sum"] || rep.Present["vendor"] {
+		return nil
+	}
+	return []Diagnostic{{
+		ID: "GO-003",
+		Explanation: "The rule reads go.mod only far enough to see that a require directive names a module, and then checks whether go.sum exists. " +
+			"It never reads go.sum's contents, never runs go, and cannot tell a complete checksum file from an incomplete one; " +
+			"a vendored module is skipped because Go builds it from vendor/modules.txt without consulting go.sum at all.",
+		Severity: SeverityWarning,
+		Title:    "go.sum is missing",
+		Description: "go.mod requires one or more modules, but there is no go.sum at the module root. " +
+			"Go records module checksums there and refuses to build once it needs a module whose checksum is unrecorded, " +
+			"so a fresh clone or a CI container can fail with \"missing go.sum entry\" even though the project builds on a " +
+			"machine with a warm module cache. DevDoctor does not write the file.",
+		Evidence:     "go.mod declares required modules; go.sum does not exist and no vendor directory is present.",
+		SuggestedFix: "go mod tidy",
+	}}
+}
+
 // goSourcesWithoutModule implements GO-002: .go files at the top level but no
 // go.mod. Informational, because loose Go files are legitimate (scratch
 // programs, exercise files, a package copied out of a module), while module

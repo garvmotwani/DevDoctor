@@ -127,6 +127,19 @@ type IgnoreRule struct {
 // ignore", and a negation that matches is honoured, so a later `!.env` always
 // cancels an earlier `.env`.
 func (r Report) Ignores(name string) bool {
+	return r.ignores(name, false)
+}
+
+// IgnoresDir is Ignores for a directory. Git's directory-only patterns
+// (`node_modules/`) match a directory and nothing else, so a rule asking about
+// a directory must say so or it would call a properly ignored directory
+// unignored.
+func (r Report) IgnoresDir(name string) bool {
+	return r.ignores(name, true)
+}
+
+// ignores is the shared implementation of Ignores and IgnoresDir.
+func (r Report) ignores(name string, isDir bool) bool {
 	full := name
 	if r.RepoPrefix != "" {
 		full = r.RepoPrefix + "/" + name
@@ -139,7 +152,7 @@ func (r Report) Ignores(name string) bool {
 		}
 		negate := strings.HasPrefix(rule.Pattern, "!")
 		pattern := strings.TrimPrefix(rule.Pattern, "!")
-		if matchesIgnore(pattern, rel) {
+		if matchesIgnore(pattern, rel, isDir) {
 			ignored = !negate
 		}
 	}
@@ -161,10 +174,15 @@ func underPrefix(prefix, full string) (string, bool) {
 // matchesIgnore evaluates one Git ignore pattern against a path relative to
 // the ignore file's own directory. A pattern without a separator matches a
 // name at any depth, `**/` matches at any depth explicitly, and a pattern
-// with a separator is anchored where its ignore file lives. Directory-only
-// patterns and malformed patterns are treated as not matching: this tool
-// only asks about files, and a guess is worse than no opinion.
-func matchesIgnore(pattern, rel string) bool {
+// with a separator is anchored where its ignore file lives. A trailing
+// separator makes the pattern directory-only, so it never matches a file; a
+// malformed pattern matches nothing, because a guess is worse than no opinion.
+func matchesIgnore(pattern, rel string, isDir bool) bool {
+	dirOnly := strings.HasSuffix(pattern, "/")
+	pattern = strings.TrimSuffix(pattern, "/")
+	if pattern == "" || (dirOnly && !isDir) {
+		return false
+	}
 	anyDepth := strings.HasPrefix(pattern, "**/")
 	switch {
 	case anyDepth:
@@ -175,7 +193,7 @@ func matchesIgnore(pattern, rel string) bool {
 		// No separator: the pattern matches a name at any depth.
 		return matchPattern(pattern, rel[strings.LastIndexByte(rel, '/')+1:])
 	}
-	if pattern == "" || strings.HasSuffix(pattern, "/") {
+	if pattern == "" {
 		return false
 	}
 	if anyDepth {
@@ -205,12 +223,15 @@ func matchAtAnyDepth(pattern, rel string) bool {
 	return false
 }
 
-// GoModule is the small part of go.mod worth keeping: the module path and the
-// language version directive. Dependency requirements, replace directives and
-// checksums are deliberately excluded — they are large and no rule reads them.
+// GoModule is the small part of go.mod worth keeping: the module path, the
+// language version directive, and whether any dependency is required at all.
+// The requirements themselves, replace directives and checksums are excluded —
+// they are large, and the only question a rule asks about them is whether they
+// exist.
 type GoModule struct {
-	Module  string // module directive, e.g. "github.com/you/project"
-	Version string // go directive, e.g. "1.22"
+	Module   string // module directive, e.g. "github.com/you/project"
+	Version  string // go directive, e.g. "1.22"
+	Requires bool   // at least one require directive names a module
 }
 
 // PackageManifest is the safe subset of package.json that DevDoctor needs for
@@ -334,8 +355,10 @@ var envExampleFiles = []string{".env.example", ".env.sample", ".env.template"}
 // markers is the evidence table. One row per indicator; adding support
 // for a new project type means adding rows here, nothing else.
 var markers = []marker{
-	// Go
+	// Go. go.sum is recorded because GO-003 asks whether the module's
+	// checksums were recorded at all.
 	{relPath: "go.mod", label: "Go project"},
+	{relPath: "go.sum", label: "go.sum"},
 	// Node.js
 	{relPath: "package.json", label: "Node.js project"},
 	{relPath: "node_modules", label: "node_modules"},
@@ -355,6 +378,10 @@ var markers = []marker{
 	{relPath: "docker-compose.yml", label: "Docker configuration"},
 	{relPath: "compose.yml", label: "Docker configuration"},
 	{relPath: "compose.yaml", label: "Docker configuration"},
+	{relPath: ".dockerignore", label: ".dockerignore"},
+	// A vendored module builds from vendor/modules.txt and does not consult
+	// go.sum, so the missing-checksum rule must be able to see it.
+	{relPath: "vendor", label: "vendored dependencies"},
 	// Environment files. The example file has three conventional names; all
 	// are recognized, and the first present one in envExampleFiles order is
 	// the one that gets read.
@@ -813,16 +840,17 @@ func dependencyNames(deps, devDeps map[string]string) []string {
 	return names
 }
 
-// parseGoMod reads the two directives DevDoctor uses and ignores the rest.
-// go.mod is line-oriented ("directive argument"), so a full parser would add
-// surface without adding evidence. Comments are stripped; require, replace
-// and toolchain lines are skipped rather than retained.
+// parseGoMod reads the directives DevDoctor uses and ignores the rest. go.mod
+// is line-oriented ("directive argument"), so a full parser would add surface
+// without adding evidence. Comments are stripped, and require entries are
+// reduced to a yes/no answer: a module path and version are never retained.
 func parseGoMod(fsys fs.FS, name string) (GoModule, error) {
 	data, err := fs.ReadFile(fsys, name)
 	if err != nil {
 		return GoModule{}, err
 	}
 	var m GoModule
+	inRequire := false
 	for _, raw := range strings.Split(string(data), "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "//") {
@@ -832,6 +860,19 @@ func parseGoMod(fsys fs.FS, name string) (GoModule, error) {
 			line = strings.TrimSpace(line[:i])
 		}
 		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if inRequire {
+			if fields[0] == ")" {
+				inRequire = false
+				continue
+			}
+			if len(fields) >= 2 {
+				m.Requires = true
+			}
+			continue
+		}
 		if len(fields) < 2 {
 			continue
 		}
@@ -840,6 +881,13 @@ func parseGoMod(fsys fs.FS, name string) (GoModule, error) {
 			m.Module = fields[1]
 		case "go":
 			m.Version = fields[1]
+		case "require":
+			// A block opener carries no module; every entry inside does.
+			if fields[1] == "(" {
+				inRequire = true
+			} else if len(fields) >= 3 {
+				m.Requires = true
+			}
 		}
 	}
 	return m, nil

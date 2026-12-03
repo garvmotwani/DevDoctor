@@ -164,12 +164,13 @@ func TestRunExitCodes(t *testing.T) {
 	stubTools(t)
 	stubPorts(t)
 
-	// .gitignore covers .env: ENV-005 warns when a repository holds a
-	// .env that Git is not told to ignore, so a fixture without it would
-	// not be clean.
+	// .gitignore covers .env and the installed directories: ENV-005 warns
+	// when a repository holds a .env that Git is not told to ignore, and
+	// GIT-002 warns about an unignored node_modules or virtual environment,
+	// so a fixture without those patterns would not be clean.
 	clean := writeFixture(t, map[string]string{
 		".git/":            "",
-		".gitignore":       ".env\n",
+		".gitignore":       ".env\nnode_modules/\n.venv/\n",
 		"package.json":     `{"scripts":{"dev":"node index.js"},"dependencies":{}}`,
 		"node_modules/":    "",
 		".env":             "PORT=3000\n",

@@ -43,7 +43,11 @@ replace github.com/x/y => ../local
 	if rep.GoFiles != 1 {
 		t.Errorf("GoFiles = %d, want 1", rep.GoFiles)
 	}
-	// Requirements and replace directives must not reach the report.
+	// A requirement is reduced to a yes/no answer; the module path and
+	// version of the requirement itself never reach the report.
+	if !rep.GoModule.Requires {
+		t.Error("Requires = false, want true for a require block")
+	}
 	dump := strings.ToLower(rep.GoModule.Module + " " + rep.GoModule.Version)
 	if strings.Contains(dump, "require") || strings.Contains(dump, "replace") || strings.Contains(dump, "v1.2.3") {
 		t.Errorf("go.mod details leaked into the report: %s", dump)
@@ -70,6 +74,33 @@ func TestScanGoFilesWithoutModule(t *testing.T) {
 
 // TestScanGoModuleWithoutDirectives keeps a present-but-minimal go.mod from
 // being treated as absent evidence.
+// TestScanGoRequires covers the three shapes a requirement takes and the two
+// cases that declare none.
+func TestScanGoRequires(t *testing.T) {
+	cases := []struct {
+		name string
+		mod  string
+		want bool
+	}{
+		{"block", "module m\n\nrequire (\n\tgithub.com/x/y v1.2.3\n)\n", true},
+		{"single line", "module m\n\nrequire github.com/x/y v1.2.3\n", true},
+		{"indirect inside a block", "module m\n\nrequire (\n\tgithub.com/x/y v1.2.3 // indirect\n)\n", true},
+		{"empty block", "module m\n\nrequire (\n)\n", false},
+		{"no requirements", "module m\n\ngo 1.22\n", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rep := scan(t, map[string]string{"fakeDir/go.mod": tc.mod})
+			if rep.GoModule == nil {
+				t.Fatal("expected a parsed Go module")
+			}
+			if rep.GoModule.Requires != tc.want {
+				t.Errorf("Requires = %v, want %v", rep.GoModule.Requires, tc.want)
+			}
+		})
+	}
+}
+
 func TestScanGoModuleWithoutDirectives(t *testing.T) {
 	rep := scan(t, map[string]string{
 		"fakeDir/go.mod": "// nothing declared yet\n",
