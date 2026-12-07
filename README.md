@@ -112,6 +112,7 @@ to test.
 | —     | Git repository discovery above the scan  | done (tests included) |
 | —     | CI output and failure threshold (`--format github`, `--fail-on`) | done (tests included) |
 | —     | Tagged releases with prebuilt binaries   | done |
+| —     | JSON `schemaVersion` and its compatibility promise | done (tests included) |
 
 ## Commands
 
@@ -531,6 +532,7 @@ does not exist, a path that is a file — are written to stderr and exit `2`.
 `--json` prints a single JSON object on stdout and nothing else. It contains:
 
 - `version` — the DevDoctor version
+- `schemaVersion` — the version of this document's shape, currently `1`; it changes only for a breaking change, as described below
 - `root` — the absolute path that was scanned
 - `system` — `os` and `architecture`
 - `tools` — `name`, `status` (`ok`, `not_found`, `error`) and `version` when known, for the tools the scanned project requires
@@ -543,6 +545,28 @@ does not exist, a path that is a file — are written to stderr and exit `2`.
 The document is deterministic: the same inputs produce byte-identical output,
 fields always appear in the same order, and empty collections are `[]` rather
 than `null`.
+
+### JSON compatibility
+
+`schemaVersion` describes the document's shape; `version` is the DevDoctor
+release you are running, and the two move independently. Version `1` makes three
+promises:
+
+- **Additions do not bump it.** A new top-level field, a new kind of entry
+  inside a collection, a new diagnostic ID or a new suggested fix can appear in
+  a `1` document at any time. A consumer should ignore fields and values it does
+  not recognize instead of rejecting the document.
+- **Existing fields stay put.** A field that exists today keeps its name, JSON
+  type and meaning, collections keep their element shape, and the top-level keys
+  keep the order listed above.
+- **Breaking changes bump it.** Removing or renaming a field, changing its type,
+  or changing what one of its values means increments `schemaVersion`. Adding a
+  severity beyond `info`, `warning` and `error` is such a change, because a
+  consumer that switches on severity would no longer cover every case.
+
+Wording is not part of the contract: titles, descriptions, evidence and
+explanations are written for a person and are reworded without a version bump.
+Parse the rule `id` and `severity`, not the prose beside them.
 
 **JSON safety guarantee:** `.env` values are never stored, so they cannot be
 emitted. The scanner parses environment files into variable *names*, empty

@@ -123,6 +123,12 @@ func plural(n int, word string) string {
 	return fmt.Sprintf("%d %ss", n, word)
 }
 
+// jsonSchemaVersion is the version of the JSON document's shape. It is not the
+// DevDoctor release — that is Version — and it changes only when a change would
+// break a consumer that already parses the document. The promise it makes is
+// documented in the README and in the doc comment on jsonReport.
+const jsonSchemaVersion = 1
+
 // jsonReport is the machine-readable document.
 //
 // Fields are declared in the order they appear in the output, and
@@ -130,16 +136,33 @@ func plural(n int, word string) string {
 // not null. Tool paths and tool errors are intentionally absent: they
 // describe the local machine, not the project, and are not something a
 // consumer needs or a report should leak.
+//
+// schemaVersion is the compatibility contract for that shape:
+//
+//   - Additions do not bump it. A new top-level field, a new entry inside a
+//     collection, a new diagnostic ID or a new suggested fix may appear at any
+//     time in a version 1 document, so a consumer must ignore what it does not
+//     recognize.
+//   - Existing fields keep their name, JSON type and meaning, collections keep
+//     their element shape, and the top-level keys keep this order.
+//   - Removing or renaming a field, changing its type, or changing what one of
+//     its values means does bump it. Adding a severity beyond info, warning
+//     and error is such a change: a consumer's switch would no longer cover
+//     every case.
+//
+// Wording inside titles, descriptions, evidence and explanations is written for
+// a person and is not part of the contract.
 type jsonReport struct {
-	Version     string           `json:"version"`
-	Root        string           `json:"root"`
-	System      jsonSystem       `json:"system"`
-	Tools       []jsonTool       `json:"tools"`
-	Ports       []jsonPort       `json:"ports"`
-	Facts       []jsonFact       `json:"facts"`
-	Diagnostics []jsonDiagnostic `json:"diagnostics"`
-	Suppressed  []string         `json:"suppressed"`
-	Summary     jsonSummary      `json:"summary"`
+	Version       string           `json:"version"`
+	SchemaVersion int              `json:"schemaVersion"`
+	Root          string           `json:"root"`
+	System        jsonSystem       `json:"system"`
+	Tools         []jsonTool       `json:"tools"`
+	Ports         []jsonPort       `json:"ports"`
+	Facts         []jsonFact       `json:"facts"`
+	Diagnostics   []jsonDiagnostic `json:"diagnostics"`
+	Suppressed    []string         `json:"suppressed"`
+	Summary       jsonSummary      `json:"summary"`
 }
 
 type jsonSystem struct {
@@ -188,14 +211,15 @@ type jsonSummary struct {
 // text renderer would print.
 func renderJSON(w io.Writer, res result) error {
 	out := jsonReport{
-		Version:     Version,
-		Root:        res.Report.Root,
-		System:      jsonSystem{OS: res.System.OS, Architecture: res.System.Architecture},
-		Tools:       make([]jsonTool, 0, len(res.Tools)),
-		Ports:       make([]jsonPort, 0, len(res.Ports.Ports)),
-		Facts:       make([]jsonFact, 0, len(res.Report.Facts)),
-		Diagnostics: make([]jsonDiagnostic, 0, len(res.Diagnostics)),
-		Suppressed:  make([]string, 0, len(res.Suppressed)),
+		Version:       Version,
+		SchemaVersion: jsonSchemaVersion,
+		Root:          res.Report.Root,
+		System:        jsonSystem{OS: res.System.OS, Architecture: res.System.Architecture},
+		Tools:         make([]jsonTool, 0, len(res.Tools)),
+		Ports:         make([]jsonPort, 0, len(res.Ports.Ports)),
+		Facts:         make([]jsonFact, 0, len(res.Report.Facts)),
+		Diagnostics:   make([]jsonDiagnostic, 0, len(res.Diagnostics)),
+		Suppressed:    make([]string, 0, len(res.Suppressed)),
 	}
 
 	for _, r := range res.Tools {

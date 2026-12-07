@@ -85,13 +85,21 @@ func TestRenderJSONShape(t *testing.T) {
 		t.Fatalf("Unmarshal: %v", err)
 	}
 
-	for _, key := range []string{"version", "root", "system", "tools", "ports", "facts", "diagnostics", "suppressed", "summary"} {
+	for _, key := range []string{"version", "schemaVersion", "root", "system", "tools", "ports", "facts", "diagnostics", "suppressed", "summary"} {
 		if _, ok := doc[key]; !ok {
 			t.Errorf("JSON is missing top-level key %q", key)
 		}
 	}
 	if got := doc["version"]; got != Version {
 		t.Errorf("version = %v, want %v", got, Version)
+	}
+	if got := doc["schemaVersion"]; got != float64(jsonSchemaVersion) {
+		t.Errorf("schemaVersion = %v, want %d", got, jsonSchemaVersion)
+	}
+	// The order of the top-level keys is part of the documented shape.
+	v, sv, r := strings.Index(buf.String(), `"version"`), strings.Index(buf.String(), `"schemaVersion"`), strings.Index(buf.String(), `"root"`)
+	if !(v >= 0 && v < sv && sv < r) {
+		t.Errorf("top-level keys are not in the documented order: version=%d schemaVersion=%d root=%d", v, sv, r)
 	}
 	if got := doc["root"]; got != `C:\work\some-project` {
 		t.Errorf("root = %v, want the scanned directory", got)
