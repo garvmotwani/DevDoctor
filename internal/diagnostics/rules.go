@@ -26,6 +26,7 @@ func DefaultRules() []Rule {
 		missingGitRepository,
 		installedDirsNotIgnored,
 		missingDockerIgnore,
+		dockerIgnoreMissesEnv,
 		envFileNotIgnored,
 		missingEnvFile,
 		missingEnvKeys,

@@ -45,6 +45,19 @@ type Tool struct {
 	Command        string   // executable to look up on PATH, e.g. "node"
 	VersionArgs    []string // arguments that make it print its version, e.g. {"--version"}
 	VersionPattern string   // regex; first capture group must be the version string
+
+	// Fallbacks are other invocations to try when the primary one is not on
+	// PATH or does not report a version. They exist for tools whose
+	// conventional name is not the reliable one on every platform: on Windows,
+	// "python" may be the Microsoft Store placeholder while the real
+	// interpreter is reached through the "py" launcher.
+	Fallbacks []Invocation
+}
+
+// Invocation is one way to ask a tool for its version.
+type Invocation struct {
+	Command     string
+	VersionArgs []string
 }
 
 // Result is what we learned about one tool.
@@ -57,46 +70,81 @@ type Result struct {
 }
 
 // Check looks up one tool and, if present, asks it for its version.
-// timeout bounds how long the child process may run.
+// timeout bounds how long each child process may run.
+//
+// The primary command is tried first, then each fallback. A candidate counts as
+// present when it resolves on PATH; if one is present but cannot report a
+// version, the next candidate is tried, and "error" is only reported when none
+// succeeded. That is what keeps a placeholder such as the Windows Store
+// "python" stub from hiding a working interpreter behind it.
 func Check(tool Tool, timeout time.Duration) Result {
 	res := Result{Tool: tool}
+	found := false
+	var lastErr error
 
-	// Step 1: does the executable exist on PATH at all?
-	path, err := exec.LookPath(tool.Command)
-	if err != nil {
+	for _, inv := range tool.invocations() {
+		// Step 1: does the executable exist on PATH at all?
+		path, err := exec.LookPath(inv.Command)
+		if err != nil {
+			continue
+		}
+		found = true
+		res.Path = path
+
+		// Step 2: run "<path> <versionArgs>" with a deadline.
+		version, err := readVersion(path, inv.VersionArgs, tool.VersionPattern, timeout)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+
+		res.Version = version
+		res.Status = StatusOK
+		res.Err = nil
+		return res
+	}
+
+	if !found {
 		res.Status = StatusNotFound
 		return res
 	}
-	res.Path = path
+	res.Status = StatusError
+	res.Err = lastErr
+	return res
+}
 
-	// Step 2: run "<path> <versionArgs>" with a deadline.
+// invocations is the primary command followed by its fallbacks.
+func (t Tool) invocations() []Invocation {
+	out := make([]Invocation, 0, 1+len(t.Fallbacks))
+	out = append(out, Invocation{Command: t.Command, VersionArgs: t.VersionArgs})
+	out = append(out, t.Fallbacks...)
+	return out
+}
+
+// readVersion runs one resolved executable and extracts the version from what
+// it printed. Errors carry no output: a version line is tool noise, and the
+// message only needs to say the shape did not match.
+func readVersion(path string, args []string, pattern string, timeout time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	// We pass the resolved path, not the bare command name, so the
 	// child runs exactly the program we found.
-	cmd := exec.CommandContext(ctx, path, tool.VersionArgs...)
+	cmd := exec.CommandContext(ctx, path, args...)
 
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out // some tools print their version to stderr
 
 	if err := cmd.Run(); err != nil {
-		res.Status = StatusError
-		res.Err = err
-		return res
+		return "", err
 	}
 
-	// Step 3: pull the version out of the output.
-	res.Version = extractVersion(tool.VersionPattern, out.String())
-	if res.Version == "" {
-		res.Status = StatusError
-		res.Err = fmt.Errorf("version output did not match pattern %q", tool.VersionPattern)
-		return res
+	version := extractVersion(pattern, out.String())
+	if version == "" {
+		return "", fmt.Errorf("version output did not match pattern %q", pattern)
 	}
-
-	res.Status = StatusOK
-	return res
+	return version, nil
 }
 
 // CheckAll checks every tool at once. Each check spends its time waiting on a

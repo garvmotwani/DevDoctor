@@ -73,6 +73,64 @@ func TestMissingDockerIgnoreNamesTheExposedFiles(t *testing.T) {
 	}
 }
 
+func TestDockerIgnoreMissesEnv(t *testing.T) {
+	cases := []struct {
+		name      string
+		rep       project.Report
+		patterns  []string
+		want      bool
+		severity  Severity
+		wantInTxt string
+	}{
+		// The filter covers the file, so there is nothing to report.
+		{"env excluded", report("Dockerfile", ".dockerignore", ".env"), []string{".env"}, false, SeverityInfo, ""},
+		{"env excluded at any depth", report("Dockerfile", ".dockerignore", ".env"), []string{"**/.env"}, false, SeverityInfo, ""},
+		// A filter that exists but misses the file is the real finding.
+		{"env not excluded", report("Dockerfile", ".dockerignore", ".env"), []string{"node_modules"}, true, SeverityWarning, ".env"},
+		{"local env file not excluded", report("Dockerfile", ".dockerignore", ".env.local"), []string{".env"}, true, SeverityWarning, ".env.local"},
+		// A `!` exception cancels an earlier match, as in Git and Docker.
+		{"negation cancels the exclusion", report("Dockerfile", ".dockerignore", ".env"), []string{".env", "!.env"}, true, SeverityWarning, ".env"},
+		// A directory-only pattern never covers a file of that name.
+		{"directory pattern", report("Dockerfile", ".dockerignore", ".env"), []string{"node_modules/"}, true, SeverityWarning, ".env"},
+		// Compose alone proves no context, so the finding stays information.
+		{"compose only", report("compose.yml", ".dockerignore", ".env"), []string{"src"}, true, SeverityInfo, ".env"},
+		// Without a build file, or without a filter, the other rule covers it.
+		{"no build file", report(".dockerignore", ".env"), []string{"src"}, false, SeverityInfo, ""},
+		{"no dockerignore", report("Dockerfile", ".env"), nil, false, SeverityInfo, ""},
+		{"no env files", report("Dockerfile", ".dockerignore"), []string{"src"}, false, SeverityInfo, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.rep.DockerIgnore = tc.patterns
+			got := dockerIgnoreMissesEnv(tc.rep)
+			if !tc.want {
+				wantNone(t, got)
+				return
+			}
+			// No fix: editing .dockerignore is a file edit.
+			wantOne(t, got, "DOCKER-002", tc.severity, "")
+			if !strings.Contains(got[0].Evidence, tc.wantInTxt) {
+				t.Errorf("Evidence = %q, want it to mention %q", got[0].Evidence, tc.wantInTxt)
+			}
+		})
+	}
+}
+
+// TestDockerIgnoreMissesEnvAvoidsAContextClaim keeps the compose-only wording
+// honest: no Dockerfile means the build context was not proven.
+func TestDockerIgnoreMissesEnvAvoidsAContextClaim(t *testing.T) {
+	rep := report("compose.yml", ".dockerignore", ".env")
+	rep.DockerIgnore = []string{"dist"}
+	got := dockerIgnoreMissesEnv(rep)
+	wantOne(t, got, "DOCKER-002", SeverityInfo, "")
+	if strings.Contains(got[0].Description, "A build here still sends") {
+		t.Errorf("Description = %q, want no claim that a build sends these files", got[0].Description)
+	}
+	if !strings.Contains(got[0].Description, "did not read it") {
+		t.Errorf("Description = %q, want it to say the compose file was not read", got[0].Description)
+	}
+}
+
 func TestInstalledDirsNotIgnored(t *testing.T) {
 	cases := []struct {
 		name    string

@@ -56,6 +56,34 @@ func scan(t *testing.T, files map[string]string) Report {
 	return rep
 }
 
+// TestScanReadsDockerIgnore checks the .dockerignore fixture reaches the report
+// as pattern lines, and that the exclusion question honours the pattern shapes
+// a rule asks about — including a `!` exception and a directory-only pattern.
+func TestScanReadsDockerIgnore(t *testing.T) {
+	rep := scan(t, map[string]string{
+		"fakeDir/Dockerfile":    "FROM alpine\n",
+		"fakeDir/.dockerignore": "node_modules/\n*.env\n!keep.env\n*.log\n",
+		"fakeDir/.env":          "SECRET=value\n",
+	})
+
+	want := []string{"node_modules/", "*.env", "!keep.env", "*.log"}
+	if !reflect.DeepEqual(rep.DockerIgnore, want) {
+		t.Fatalf("DockerIgnore = %#v, want %#v", rep.DockerIgnore, want)
+	}
+	for _, name := range []string{".env", "config/.env", "debug.log", "logs/debug.log"} {
+		if !rep.DockerIgnores(name) {
+			t.Errorf("DockerIgnores(%q) = false, want true", name)
+		}
+	}
+	// The `!` exception cancels the earlier match, exactly as in Git and
+	// Docker, and a name no pattern mentions stays in the context.
+	for _, name := range []string{"keep.env", ".env.local", "Dockerfile"} {
+		if rep.DockerIgnores(name) {
+			t.Errorf("DockerIgnores(%q) = true, want false", name)
+		}
+	}
+}
+
 // TestEvidencePaths follows the marker table, so a manifest or lockfile added
 // there is Git evidence without a second list, while configuration and
 // installed-dependency entries stay out.

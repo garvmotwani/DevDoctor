@@ -113,6 +113,7 @@ to test.
 | —     | CI output and failure threshold (`--format github`, `--fail-on`) | done (tests included) |
 | —     | Tagged releases with prebuilt binaries   | done |
 | —     | JSON `schemaVersion` and its compatibility promise | done (tests included) |
+| —     | Docker build-context filter coverage (`DOCKER-002`) | done (tests included) |
 
 ## Commands
 
@@ -278,6 +279,7 @@ offline:
 | `GIT-001`    | info    | a project marker exists but no Git repository contains the directory |
 | `GIT-002`    | warning | `node_modules` or a virtual environment is not ignored by Git       |
 | `DOCKER-001` | info    | a Docker file exists but no `.dockerignore`                         |
+| `DOCKER-002` | warning | `.dockerignore` does not exclude a local env file                   |
 | `ENV-001`    | warning | an example env file exists but `.env` does not                      |
 | `ENV-002`    | warning | a variable declared in the example env file is missing from `.env`  |
 | `ENV-003`    | warning | a variable in `.env` is declared with an empty value                |
@@ -339,6 +341,14 @@ of the sort: it may build from another directory, and the rule does not read it.
 That case is information, saying what a build here *would* send, never that one
 does. The rule reads neither file, so it does not claim an image contains a
 given file; it reports what the context provably holds.
+
+`DOCKER-002` covers the filter that exists but misses the point: a
+`.dockerignore` at the project root that does not exclude `.env` or a local env
+file. Docker's pattern language matches Git's for the shapes DevDoctor
+evaluates, so the same matcher is used, including `**/` and `!` exceptions; a
+pattern it cannot interpret counts as not excluding. Like `DOCKER-001` it never
+reads the `Dockerfile` or a compose file, and a compose-only directory is
+information rather than a warning because no build context was proven.
 
 ### Suppressing a rule
 

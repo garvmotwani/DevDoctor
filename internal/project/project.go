@@ -111,6 +111,11 @@ type Report struct {
 	// read. A rule must then stay silent rather than claim a path is
 	// unignored, because that claim would rest on a file it never saw.
 	IgnoreIncomplete bool
+
+	// DockerIgnore is every pattern from the project root's .dockerignore, in
+	// file order. Like the Git ignore rules it holds pattern lines only; the
+	// question a rule asks is whether a file is kept out of the build context.
+	DockerIgnore []string
 }
 
 // IgnoreRule is one pattern and the ignore file that declared it. Prefix is
@@ -136,6 +141,24 @@ func (r Report) Ignores(name string) bool {
 // unignored.
 func (r Report) IgnoresDir(name string) bool {
 	return r.ignores(name, true)
+}
+
+// DockerIgnores reports whether the project root's .dockerignore keeps name out
+// of a Docker build context. Docker's pattern language matches Git's for the
+// shapes this tool evaluates, and a `!` exception cancels an earlier match, so
+// the same matcher is used. A pattern it cannot interpret counts as not
+// excluding: calling a file filtered without evidence is the error that matters
+// here.
+func (r Report) DockerIgnores(name string) bool {
+	ignored := false
+	for _, rule := range r.DockerIgnore {
+		negate := strings.HasPrefix(rule, "!")
+		pattern := strings.TrimPrefix(rule, "!")
+		if matchesIgnore(pattern, name, false) {
+			ignored = !negate
+		}
+	}
+	return ignored
 }
 
 // ignores is the shared implementation of Ignores and IgnoresDir.
@@ -608,6 +631,18 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 		ignoreRules = appendRules(ignoreRules, patterns, "")
 	}
 
+	// .dockerignore is evidence for DOCKER-002: a build-context filter that
+	// does not cover the local env files protects less than it appears to.
+	// Only pattern lines are kept, exactly like the Git ignore rules.
+	var dockerIgnore []string
+	if present[".dockerignore"] {
+		patterns, _, err := readIgnoreFile(fsys, path.Join(root, ".dockerignore"))
+		if err != nil {
+			return Report{Root: root}, fmt.Errorf("read .dockerignore: %w", err)
+		}
+		dockerIgnore = patterns
+	}
+
 	// Environment files are parsed here, in the evidence stage, so rules
 	// stay pure functions of the report. env.Parse keeps only names and
 	// shapes — never values — so nothing secret can reach a report, and
@@ -737,6 +772,7 @@ func scanFS(fsys fs.FS, root string) (Report, error) {
 		Suppressed:         suppressed,
 		IgnoreRules:        ignoreRules,
 		IgnoreIncomplete:   ignoreIncomplete,
+		DockerIgnore:       dockerIgnore,
 		Facts:              facts,
 	}, nil
 }

@@ -95,6 +95,76 @@ func missingDockerIgnore(rep project.Report) []Diagnostic {
 	}}
 }
 
+// dockerIgnoreMissesEnv implements DOCKER-002: a .dockerignore exists but does
+// not exclude a local env file, so it protects less than its presence suggests.
+//
+// DOCKER-001 reports a missing filter; this one reports an ineffective filter,
+// which is the more dangerous of the two because nothing looks wrong. Only the
+// project root's .dockerignore is read, because that is the file Docker uses for
+// a build there, and only its pattern lines. What a COPY instruction actually
+// picks up is still unproven, and a compose file may build from another
+// directory, exactly as in DOCKER-001 — hence the same quiet path for a
+// compose-only directory.
+func dockerIgnoreMissesEnv(rep project.Report) []Diagnostic {
+	if !rep.Present[".dockerignore"] {
+		return nil
+	}
+	buildFiles := presentOf(rep, dockerfileNames...)
+	if len(buildFiles) == 0 {
+		return nil
+	}
+	secrets := presentOf(rep, append([]string{".env"}, localEnvFiles...)...)
+	var exposed []string
+	for _, name := range secrets {
+		if !rep.DockerIgnores(name) {
+			exposed = append(exposed, name)
+		}
+	}
+	if len(exposed) == 0 {
+		return nil
+	}
+
+	severity := SeverityInfo
+	// The title states only what the ignore file proves. The description adds
+	// the build-context consequence, and only when a Dockerfile makes it a
+	// fact.
+	title := ".dockerignore does not exclude local env files"
+	evidence := fmt.Sprintf(".dockerignore exists and does not exclude %s; %s.",
+		strings.Join(exposed, ", "), strings.Join(buildFiles, ", ")+" exists")
+	if len(buildFiles) > 1 {
+		evidence = fmt.Sprintf(".dockerignore exists and does not exclude %s; build files present: %s.",
+			strings.Join(exposed, ", "), strings.Join(buildFiles, ", "))
+	}
+
+	var description string
+	if rep.Present["Dockerfile"] {
+		severity = SeverityWarning
+		description = "This directory has a Dockerfile and a .dockerignore, but that file does not exclude " +
+			strings.Join(exposed, ", ") + ". A build here still sends these files to the daemon as part of the build context, " +
+			"so a COPY instruction that takes the directory can put local configuration into an image layer. " +
+			"DevDoctor read the ignore patterns and file names only, not the values."
+	} else {
+		description = "This directory has a compose file and a .dockerignore, but that file does not exclude " +
+			strings.Join(exposed, ", ") + ". A compose file may declare its build context elsewhere and DevDoctor did not read it, " +
+			"so this is not a claim that a build sends these files. If a build does run with this directory as its context, " +
+			"a COPY instruction that takes the directory can put local configuration into an image layer. " +
+			"DevDoctor read the ignore patterns and file names only, not the values."
+	}
+
+	return []Diagnostic{{
+		ID: "DOCKER-002",
+		Explanation: "The rule reads the pattern lines of the project root's .dockerignore with the same matcher used for Git ignore files, " +
+			"and asks whether each local env file is excluded. It reads no Dockerfile and no compose file, so it cannot tell whether a COPY " +
+			"instruction actually picks the file up; a pattern shape it cannot evaluate is treated as not excluding.",
+		Severity:    severity,
+		Title:       title,
+		Description: description,
+		Evidence:    evidence,
+		// No SuggestedFix: editing .dockerignore is a file edit, and which
+		// paths a project excludes from a build is its author's decision.
+	}}
+}
+
 // installedDirs are the directories a package manager fills with third-party
 // code. They are reproducible from the manifest, so committing them is never
 // intended.
