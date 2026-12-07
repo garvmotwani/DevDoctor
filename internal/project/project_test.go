@@ -56,6 +56,27 @@ func scan(t *testing.T, files map[string]string) Report {
 	return rep
 }
 
+// TestEvidencePaths follows the marker table, so a manifest or lockfile added
+// there is Git evidence without a second list, while configuration and
+// installed-dependency entries stay out.
+func TestEvidencePaths(t *testing.T) {
+	paths := EvidencePaths()
+	has := map[string]bool{}
+	for _, p := range paths {
+		has[p] = true
+	}
+	for _, want := range []string{"go.mod", "go.sum", "package.json", "Pipfile", "poetry.lock", "Dockerfile", "compose.yaml"} {
+		if !has[want] {
+			t.Errorf("EvidencePaths() does not contain %q", want)
+		}
+	}
+	for _, unwanted := range []string{".env", ".env.example", ".dockerignore", "node_modules", ".venv", "vendor"} {
+		if has[unwanted] {
+			t.Errorf("EvidencePaths() contains %q, which is not proof of a project", unwanted)
+		}
+	}
+}
+
 func wantLabels(t *testing.T, rep Report, present, absent []string) {
 	t.Helper()
 	joined := make([]string, 0, len(rep.Facts))

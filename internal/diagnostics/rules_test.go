@@ -253,6 +253,11 @@ func TestMissingGitRepository(t *testing.T) {
 	}{
 		{"node project without git", report("package.json"), true},
 		{"python project without git", report("requirements.txt"), true},
+		{"go module without git", report("go.mod"), true},
+		{"go checksums without git", report("go.sum"), true},
+		{"pipfile without git", report("Pipfile"), true},
+		{"poetry lock without git", report("poetry.lock"), true},
+		{"node lockfile without git", report("package-lock.json"), true},
 		{"docker project without git", report("Dockerfile"), true},
 		{"git present", report("package.json", ".git"), false},
 		{"plain directory", report(), false},

@@ -275,7 +275,7 @@ offline:
 | `GO-002`     | info    | `.go` files at the top level but no `go.mod`                        |
 | `GO-003`     | warning | `go.mod` requires modules but `go.sum` is missing                   |
 | `PY-001`     | info    | a Python dependency file exists but no virtual environment          |
-| `GIT-001`    | info    | project files exist but no Git repository contains the directory    |
+| `GIT-001`    | info    | a project marker exists but no Git repository contains the directory |
 | `GIT-002`    | warning | `node_modules` or a virtual environment is not ignored by Git       |
 | `DOCKER-001` | info    | a Docker file exists but no `.dockerignore`                         |
 | `ENV-001`    | warning | an example env file exists but `.env` does not                      |
@@ -330,13 +330,15 @@ ordinary `git add -A`, and files stay in the history once committed. Like the
 other ignore rules, it reads pattern lines only and says nothing when an ignore
 file could not be read.
 
-`DOCKER-001` is about the build context. Without a `.dockerignore`, Docker sends
-every file in the directory to the daemon, so the finding is information about
-build size and cache churn — and a warning when a local env file is part of that
-context, because a `COPY` that takes the directory can then put local
-configuration into an image layer. The rule never reads the `Dockerfile`, so it
-does not claim an image contains a given file; it reports what the context
-provably holds.
+`DOCKER-001` is about the build context. With a `Dockerfile`, Docker sends every
+file in the directory to the daemon when it builds, so the finding is
+information about build size and cache churn — and a warning when a local env
+file is part of that context, because a `COPY` that takes the directory can then
+put local configuration into an image layer. A compose file alone proves nothing
+of the sort: it may build from another directory, and the rule does not read it.
+That case is information, saying what a build here *would* send, never that one
+does. The rule reads neither file, so it does not claim an image contains a
+given file; it reports what the context provably holds.
 
 ### Suppressing a rule
 

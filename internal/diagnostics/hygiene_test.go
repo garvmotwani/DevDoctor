@@ -39,6 +39,28 @@ func TestMissingDockerIgnore(t *testing.T) {
 	}
 }
 
+// TestMissingDockerIgnoreComposeOnlyDoesNotClaimAContext guards the wording: a
+// compose file may build from another directory, so the rule must not say
+// Docker sends this directory to the daemon. Without a Dockerfile there is no
+// proven exposure either, so the finding stays information even with a .env.
+func TestMissingDockerIgnoreComposeOnlyDoesNotClaimAContext(t *testing.T) {
+	cases := []project.Report{
+		report("compose.yml"),
+		report("docker-compose.yml", "compose.yaml"),
+		report("compose.yml", ".env", ".env.local"),
+	}
+	for _, rep := range cases {
+		got := missingDockerIgnore(rep)
+		wantOne(t, got, "DOCKER-001", SeverityInfo, "")
+		if strings.Contains(got[0].Description, "Docker sends every file here") {
+			t.Errorf("Description = %q, want it not to claim this directory is the build context", got[0].Description)
+		}
+		if !strings.Contains(got[0].Description, "did not read it") {
+			t.Errorf("Description = %q, want it to say the compose file was not read", got[0].Description)
+		}
+	}
+}
+
 // TestMissingDockerIgnoreNamesTheExposedFiles keeps the evidence specific: a
 // warning must say which local file is in the build context.
 func TestMissingDockerIgnoreNamesTheExposedFiles(t *testing.T) {

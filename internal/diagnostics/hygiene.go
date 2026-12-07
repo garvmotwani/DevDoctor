@@ -7,9 +7,11 @@ import (
 	"github.com/garvmotwani/DevDoctor/internal/project"
 )
 
-// dockerfileNames are the files that give a directory a Docker build context.
-// A .dockerignore applies to that context, so it is only meaningful next to one
-// of them.
+// dockerfileNames are the files that can give a directory a Docker build
+// context. A .dockerignore applies to that context, so it is only meaningful
+// next to one of them. Only a Dockerfile proves the context is this directory;
+// a compose file may declare its build context somewhere else, which is why the
+// rule words the two cases differently.
 var dockerfileNames = []string{"Dockerfile", "docker-compose.yml", "compose.yml", "compose.yaml"}
 
 // missingDockerIgnore implements DOCKER-001: a Docker build lives here but no
@@ -32,37 +34,58 @@ func missingDockerIgnore(rep project.Report) []Diagnostic {
 
 	severity := SeverityInfo
 	title := "Docker build context is not filtered"
-	var description string
-	if len(files) == 1 {
-		description = "This directory contains a " + files[0]
-	} else {
-		description = "This directory contains Docker build files (" + strings.Join(files, ", ") + ")"
-	}
-	description += " but no .dockerignore, so Docker sends every file here to the build daemon as the build context. " +
-		"That makes builds slower and invalidates the cache whenever an unrelated local file changes."
 	evidence := fmt.Sprintf("%s exists; .dockerignore does not exist.", strings.Join(files, ", "))
 	if len(files) > 1 {
 		evidence = fmt.Sprintf("%s are present; .dockerignore does not exist.", strings.Join(files, ", "))
 	}
 
+	// Only a Dockerfile makes "this directory is the build context" a fact. A
+	// compose file may build elsewhere, and the rule never reads it, so the
+	// finding stays information: it says what a build here would send, not
+	// what one does send.
+	var description string
+	if rep.Present["Dockerfile"] {
+		if len(files) == 1 {
+			description = "This directory contains a " + files[0]
+		} else {
+			description = "This directory contains Docker build files (" + strings.Join(files, ", ") + ")"
+		}
+		description += " but no .dockerignore, so Docker sends every file here to the build daemon as the build context. " +
+			"That makes builds slower and invalidates the cache whenever an unrelated local file changes."
+	} else {
+		description = "This directory contains " + strings.Join(files, ", ") + " but no .dockerignore. " +
+			"A compose file may declare its build context elsewhere, and DevDoctor did not read it, so this is not a claim that a build " +
+			"sends every file here. If a build does run with this directory as its context, the daemon receives all of it, which makes " +
+			"builds slower and invalidates the cache whenever an unrelated local file changes."
+	}
+
 	if len(secrets) > 0 {
-		severity = SeverityWarning
 		verb := "is"
 		if len(secrets) > 1 {
 			verb = "are"
 		}
-		description += " " + strings.Join(secrets, ", ") + " " + verb +
-			" part of that context too, so any COPY instruction that takes the directory can put local " +
-			"configuration into an image layer. DevDoctor read file names only, not the values."
-		evidence += " Local env files in the build context: " + strings.Join(secrets, ", ") + "."
+		if rep.Present["Dockerfile"] {
+			severity = SeverityWarning
+			description += " " + strings.Join(secrets, ", ") + " " + verb +
+				" part of that context too, so any COPY instruction that takes the directory can put local " +
+				"configuration into an image layer. DevDoctor read file names only, not the values."
+			evidence += " Local env files in the build context: " + strings.Join(secrets, ", ") + "."
+		} else {
+			// The exposure is real only under the unproven assumption that a
+			// build uses this directory as its context, so it stays info.
+			description += " " + strings.Join(secrets, ", ") + " " + verb + " in the directory, so a build that used it as its context " +
+				"and a COPY instruction that takes the directory could put local configuration into an image layer. " +
+				"DevDoctor read file names only, not the values."
+			evidence += " Local env files in the directory: " + strings.Join(secrets, ", ") + "."
+		}
 	}
 
 	return []Diagnostic{{
 		ID: "DOCKER-001",
 		Explanation: "The rule reports a directory that has a Docker build file but no .dockerignore. " +
-			"It never reads the Dockerfile, so it cannot tell whether an image actually copies a given file; " +
-			"the finding is about what the build context provably contains, not about what the image ends up holding. " +
-			"A compose file without a Dockerfile is reported as information only, because the image may be built elsewhere.",
+			"It reads neither the Dockerfile nor a compose file, so it cannot tell whether an image actually copies a given file, " +
+			"and a compose file may build from another directory. With a Dockerfile the finding is about what the build context provably contains; " +
+			"with only a compose file it is information about what a build here would send.",
 		Severity:    severity,
 		Title:       title,
 		Description: description,

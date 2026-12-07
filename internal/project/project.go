@@ -400,6 +400,42 @@ var markers = []marker{
 	{relPath: "venv", label: "venv"},
 }
 
+// EvidencePaths returns the marker paths whose presence means "this looks
+// like a project worth tracking in Git", in marker-table order.
+//
+// Configuration and installed-dependency entries are left out: a scratch
+// directory holds a .env, a .gitignore or a stray node_modules too, so those
+// say how a project is set up, not that one exists. Everything else — a
+// manifest, a lockfile, a Docker file, a vendored tree — is evidence. Deriving
+// the list from the marker table keeps a new project type from needing a second
+// list to be recognized.
+func EvidencePaths() []string {
+	configOnly := map[string]bool{
+		".dockerignore":    true,
+		".env":             true,
+		".env.example":     true,
+		".env.sample":      true,
+		".env.template":    true,
+		".env.local":       true,
+		".env.development": true,
+		".env.production":  true,
+		".env.staging":     true,
+	}
+	out := make([]string, 0, len(markers))
+	for _, m := range markers {
+		if configOnly[m.relPath] || installedDirs[m.relPath] {
+			continue
+		}
+		out = append(out, m.relPath)
+	}
+	return out
+}
+
+// installedDirs are the directories a package manager fills with third-party
+// code. They are reproducible from the manifest, so their presence is not
+// evidence of a project.
+var installedDirs = map[string]bool{"node_modules": true, ".venv": true, "venv": true, "vendor": true}
+
 // ScanPath inspects the given filesystem path. It is the disk adapter:
 // everything interesting happens in scanFS.
 //

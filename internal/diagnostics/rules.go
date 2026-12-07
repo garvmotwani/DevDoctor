@@ -185,8 +185,8 @@ func missingGitRepository(rep project.Report) []Diagnostic {
 	}
 	return []Diagnostic{{
 		ID: "GIT-001",
-		Explanation: "Only strong project markers count: a manifest or a Docker file. " +
-			"A lone .env or .gitignore is ignored as evidence, because scratch directories contain those too. " +
+		Explanation: "Only project markers count: a manifest, a lockfile or a Docker file. " +
+			"Configuration and installed-dependency entries are ignored as evidence, because scratch directories contain a .env, a .gitignore or a stray node_modules too. " +
 			"The repository root is looked for in every parent directory as well, so a subdirectory of a checkout never reaches this rule.",
 		Severity:     SeverityInfo,
 		Title:        "No Git repository detected",
@@ -527,18 +527,11 @@ func missingDependencyAudit(rep project.Report) []Diagnostic {
 }
 
 // sourceIndicators are the files whose presence means "this looks like
-// a project worth tracking in Git". Deliberately conservative: weak
-// evidence (.env alone, .gitignore alone) must not trigger the rule.
-var sourceIndicators = []string{
-	"package.json",
-	"requirements.txt",
-	"pyproject.toml",
-	"setup.py",
-	"Dockerfile",
-	"docker-compose.yml",
-	"compose.yml",
-	"compose.yaml",
-}
+// a project worth tracking in Git". Deliberately conservative: configuration
+// and installed-dependency entries must not trigger the rule. The list comes
+// from the project package's marker table, so a new project type is evidence
+// here without being added in a second place.
+var sourceIndicators = project.EvidencePaths()
 
 // presentOf returns the subset of paths that exist, in the order given.
 // Reading a missing key (or a nil map) is legal in Go and yields the
