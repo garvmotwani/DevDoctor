@@ -32,30 +32,37 @@ func missingDockerIgnore(rep project.Report) []Diagnostic {
 
 	severity := SeverityInfo
 	title := "Docker build context is not filtered"
-	description := "This directory has "
+	var description string
 	if len(files) == 1 {
-		description += files[0]
+		description = "This directory contains a " + files[0]
 	} else {
-		description += strings.Join(files, ", ")
+		description = "This directory contains Docker build files (" + strings.Join(files, ", ") + ")"
 	}
 	description += " but no .dockerignore, so Docker sends every file here to the build daemon as the build context. " +
 		"That makes builds slower and invalidates the cache whenever an unrelated local file changes."
 	evidence := fmt.Sprintf("%s exists; .dockerignore does not exist.", strings.Join(files, ", "))
+	if len(files) > 1 {
+		evidence = fmt.Sprintf("%s are present; .dockerignore does not exist.", strings.Join(files, ", "))
+	}
 
 	if len(secrets) > 0 {
 		severity = SeverityWarning
-		description += " " + strings.Join(secrets, ", ") +
-			" is part of that context too, so any COPY instruction that takes the directory can put local " +
+		verb := "is"
+		if len(secrets) > 1 {
+			verb = "are"
+		}
+		description += " " + strings.Join(secrets, ", ") + " " + verb +
+			" part of that context too, so any COPY instruction that takes the directory can put local " +
 			"configuration into an image layer. DevDoctor read file names only, not the values."
 		evidence += " Local env files in the build context: " + strings.Join(secrets, ", ") + "."
 	}
 
 	return []Diagnostic{{
 		ID: "DOCKER-001",
-		Explanation: "The rule checks that a Docker file exists and that .dockerignore does not. " +
+		Explanation: "The rule reports a directory that has a Docker build file but no .dockerignore. " +
 			"It never reads the Dockerfile, so it cannot tell whether an image actually copies a given file; " +
-			"the warning is about what the build context provably contains, not about what the image ends up holding. " +
-			"A compose file without a Dockerfile is reported as information only, because the context may be built elsewhere.",
+			"the finding is about what the build context provably contains, not about what the image ends up holding. " +
+			"A compose file without a Dockerfile is reported as information only, because the image may be built elsewhere.",
 		Severity:    severity,
 		Title:       title,
 		Description: description,
