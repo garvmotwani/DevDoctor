@@ -39,7 +39,10 @@ suggested next step. It never executes a fix automatically.
 
 Tagged releases are built by CI (`.github/workflows/release.yml`): pushing a
 `v*` tag publishes archives for Windows, macOS and Linux on `amd64` and
-`arm64`, each with a `checksums.txt` beside it. Download one from the
+`arm64`, each with a `checksums.txt` beside it. Before anything is published,
+CI unpacks every archive on a runner of the same platform and checks
+`--version` and one fixture scan there, so archives are tested where they run
+and not only where they are built. Download one from the
 [releases page](https://github.com/garvmotwani/DevDoctor/releases), unpack it
 and put `devdoctor` on your `PATH`. The archive's binary reports the version it
 was released as. With Go 1.21+ installed, the same binary can be installed

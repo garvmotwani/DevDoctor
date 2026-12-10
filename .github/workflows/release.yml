@@ -3,18 +3,22 @@ name: Release
 # Pushing a v* tag is the only thing that publishes a release, and every binary
 # is built from that exact commit. Create the tag after CI is green:
 #
-#   git tag v0.2.0 && git push origin v0.2.0
+#   git tag v0.3.0 && git push origin v0.3.0
+#
+# Every archive is unpacked and run on a runner that matches its platform
+# before anything is published, so a binary that only fails on macOS or Linux
+# stops the release instead of shipping.
 on:
   push:
     tags:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
-    name: Build and publish release archives
+  build:
+    name: Build release archives
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +58,91 @@ jobs:
           done
           (cd dist && sha256sum ./*.tar.gz ./*.zip > checksums.txt)
           ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 1
+
+  smoke:
+    # Run each published archive on hardware of its own kind, so an archive
+    # that cannot start on macOS or Linux is caught before the release exists.
+    name: Smoke ${{ matrix.os }}/${{ matrix.arch }}
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            arch: amd64
+            runner: ubuntu-24.04
+          - os: linux
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - os: darwin
+            arch: amd64
+            runner: macos-15-intel
+          - os: darwin
+            arch: arm64
+            runner: macos-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Unpack and run the archive
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          name="devdoctor_${version}_${{ matrix.os }}_${{ matrix.arch }}"
+          tar -xzf "dist/${name}.tar.gz" -C "$RUNNER_TEMP"
+          bin="$RUNNER_TEMP/${name}/devdoctor"
+
+          got="$("$bin" --version)"
+          if [ "$got" != "DevDoctor v${version}" ]; then
+            echo "expected 'DevDoctor v${version}', got '${got}'"
+            exit 1
+          fi
+
+          # A Dockerfile and a local .env, with no .dockerignore: this must be
+          # one DOCKER-001 warning and exit code 1, on every platform.
+          work="$(mktemp -d)"
+          printf 'FROM alpine\n' > "$work/Dockerfile"
+          printf 'A=1\n' > "$work/.env"
+          set +e
+          out="$("$bin" scan "$work" 2>&1)"
+          status=$?
+          set -e
+          rm -rf "$work"
+
+          if [ "$status" -ne 1 ]; then
+            echo "$out"
+            echo "expected exit code 1, got ${status}"
+            exit 1
+          fi
+          case "$out" in
+            *"DOCKER-001 (warning)"*) ;;
+            *)
+              echo "$out"
+              echo "expected a DOCKER-001 warning"
+              exit 1
+              ;;
+          esac
+
+          echo "smoke ok: ${name} on $(uname -s) $(uname -m)"
+
+  publish:
+    name: Publish release
+    needs: smoke
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
