@@ -144,11 +144,15 @@ jobs:
           name: dist
           path: dist
       - name: Publish
+        # No checkout runs here, so point gh at the repository by name: it
+        # cannot read the remote from a git directory that does not exist.
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           gh release create "$GITHUB_REF_NAME" \
+            --repo "$GH_REPO" \
             --title "DevDoctor ${GITHUB_REF_NAME}" \
             --generate-notes \
             dist/*.tar.gz dist/*.zip dist/checksums.txt
